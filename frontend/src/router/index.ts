@@ -1,0 +1,51 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/student' },
+    { path: '/login', name: 'login', component: () => import('../views/Login.vue') },
+    {
+      path: '/student',
+      component: () => import('../views/student/Layout.vue'),
+      redirect: '/student/dashboard',
+      children: [
+        { path: 'dashboard', name: 'dashboard', component: () => import('../views/student/Dashboard.vue') },
+        { path: 'courses', name: 'courses', component: () => import('../views/student/CourseSelect.vue') },
+        { path: 'onboarding/:courseId', name: 'onboarding', component: () => import('../views/student/Onboarding.vue') },
+        { path: 'path/:courseId', name: 'path', component: () => import('../views/student/LearningPath.vue') },
+        { path: 'graph/:courseId', name: 'graph', component: () => import('../views/student/KnowledgeGraph.vue') },
+        { path: 'learn/:nodeId', name: 'learn', component: () => import('../views/student/NodeLearn.vue') },
+        { path: 'chat', name: 'chat', component: () => import('../views/student/AiChat.vue') },
+        { path: 'code', name: 'code', component: () => import('../views/student/CodeEditor.vue') },
+        { path: 'profile', name: 'profile', component: () => import('../views/student/Profile.vue') },
+      ],
+    },
+    {
+      path: '/admin',
+      component: () => import('../views/admin/Layout.vue'),
+      redirect: '/admin/dashboard',
+      children: [
+        { path: 'dashboard', name: 'admin-dashboard', component: () => import('../views/admin/Dashboard.vue') },
+        { path: 'users', name: 'admin-users', component: () => import('../views/admin/Users.vue') },
+        { path: 'courses', name: 'admin-courses', component: () => import('../views/admin/Courses.vue') },
+        { path: 'kb', name: 'admin-kb', component: () => import('../views/admin/Kb.vue') },
+        { path: 'graph', name: 'admin-graph', component: () => import('../views/admin/Graph.vue') },
+        { path: 'questions', name: 'admin-questions', component: () => import('../views/admin/Questions.vue') },
+        { path: 'template', name: 'admin-template', component: () => import('../views/admin/Template.vue') },
+      ],
+    },
+  ],
+})
+
+router.beforeEach((to) => {
+  const token = localStorage.getItem('token')
+  if (!token && to.path !== '/login') return { path: '/login' }
+  if (token && to.path === '/login') {
+    const user = JSON.parse(localStorage.getItem('user') || 'null')
+    return { path: user?.role === 'admin' ? '/admin/dashboard' : '/student/dashboard' }
+  }
+  return true
+})
+
+export default router

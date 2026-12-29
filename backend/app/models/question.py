@@ -1,0 +1,26 @@
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, SmallInteger, String, Text
+
+from app.db.session import Base
+
+
+class Question(Base):
+    """统一题库：quiz 入学测评题 / concept 知识点概念题 / code 编程代码题，按 type 分字段。"""
+
+    __tablename__ = "questions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    kp_id = Column(BigInteger, ForeignKey("knowledge_points.id"), nullable=True)
+    course_id = Column(BigInteger, ForeignKey("courses.id"), nullable=False)
+    type = Column(String(16), nullable=False)  # quiz / concept / code
+    difficulty = Column(SmallInteger, default=1)
+    stem = Column(Text, nullable=False)
+    options_json = Column(Text, nullable=True)  # 选择题选项
+    answer = Column(String(256), nullable=True)  # 选择题存字母，简答题存要点
+    language = Column(String(16), nullable=True)  # code 题：python / c
+    starter_code = Column(Text, nullable=True)  # code 题
+    test_cases_json = Column(Text, nullable=True)  # code 题
+    concept_rubric = Column(Text, nullable=True)  # concept 简答题判分要点
+    explanation = Column(Text, nullable=True)  # 答案解析
+    created_at = Column(DateTime, default=datetime.now)

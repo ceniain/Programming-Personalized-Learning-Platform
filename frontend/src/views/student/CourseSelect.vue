@@ -1,0 +1,99 @@
+<template>
+  <div>
+    <h2 class="page-title">选择学习方向</h2>
+    <p class="tip">可勾选一个或多个方向，系统将按所选方向分别出题测评并生成个性化学习路径。</p>
+
+    <el-row :gutter="16">
+      <el-col v-for="c in courses" :key="c.id" :span="12">
+        <el-card class="course" :class="{ active: selected.includes(c.id) }" @click="toggle(c.id)">
+          <el-checkbox :model-value="selected.includes(c.id)" @click.stop="toggle(c.id)">
+            <span class="name">{{ c.name }}</span>
+          </el-checkbox>
+          <div class="desc">{{ c.description }}</div>
+          <el-tag size="small" :type="langType(c.language)">{{ langLabel(c.language) }}</el-tag>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <div class="actions">
+      <el-button type="primary" :loading="saving" @click="save">保存我的方向</el-button>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { listCourses, enroll, type Course } from '../../api/student'
+
+const router = useRouter()
+const courses = ref<Course[]>([])
+const selected = ref<number[]>([])
+const saving = ref(false)
+
+onMounted(async () => {
+  courses.value = await listCourses()
+  selected.value = courses.value.filter((c) => c.enrolled).map((c) => c.id)
+})
+
+function toggle(id: number) {
+  const i = selected.value.indexOf(id)
+  if (i >= 0) selected.value.splice(i, 1)
+  else selected.value.push(id)
+}
+
+function langLabel(lang: string) {
+  return { python: 'Python', c: 'C 语言', none: '概念为主' }[lang] || lang
+}
+
+function langType(lang: string) {
+  return { python: 'success', c: 'warning', none: 'info' }[lang] as any
+}
+
+async function save() {
+  if (selected.value.length === 0) {
+    ElMessage.warning('请至少选择一个方向')
+    return
+  }
+  saving.value = true
+  try {
+    await enroll(selected.value)
+    ElMessage.success('已保存，请进入对应方向完成入学测评')
+    router.push('/student/dashboard')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<style scoped>
+.page-title {
+  margin-top: 0;
+}
+.tip {
+  color: #888;
+  margin-bottom: 16px;
+}
+.course {
+  cursor: pointer;
+  margin-bottom: 16px;
+  transition: border-color 0.2s;
+}
+.course.active {
+  border-color: #1890ff;
+}
+.name {
+  font-weight: 600;
+}
+.desc {
+  color: #888;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.actions {
+  margin-top: 16px;
+}
+</style>

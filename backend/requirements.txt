@@ -1,0 +1,20 @@
+# 阶段一：工程骨架与基础设施
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0
+pymysql>=1.1
+pydantic>=2.0
+pydantic-settings>=2.0
+bcrypt>=4.1
+PyJWT>=2.8
+redis>=5.0
+python-multipart>=0.0.9
+
+# 阶段二：知识库工程（RAG）
+sentence-transformers>=2.7
+chromadb>=0.5
+PyPDF2>=3.0
+
+# 测试
+pytest>=8.0
+httpx>=0.27

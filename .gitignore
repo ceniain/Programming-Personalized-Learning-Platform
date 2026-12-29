@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# 环境变量
+.env
+
+# Node
+node_modules/
+dist/
+dist-*
+
+# IDE / 系统
+.vscode/
+.idea/
+.trae/
+.DS_Store
+
+# 运行时产物
+*.log
+chroma_data/
+uploads/

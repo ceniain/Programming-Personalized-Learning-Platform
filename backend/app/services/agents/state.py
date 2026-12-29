@@ -1,0 +1,16 @@
+from typing import TypedDict
+
+
+class AgentState(TypedDict, total=False):
+    user_id: int
+    intent: str            # path / chat / code
+    question: str          # 学生输入
+    code: str              # 代码（练习场景）
+    course_id: int | None  # 课程过滤范围
+    retrieved_chunks: list  # RAG 命中切片 [{content, source, chunk_db_id}]
+    retrieved_ids: list     # 命中的 kb_chunk id
+    draft_answer: str      # Tutor/Coach 草稿
+    guard_result: str      # passed / regenerated / fallback
+    guard_reason: str      # 拒绝原因
+    regenerate_count: int  # 重生成次数
+    final_answer: str      # 最终发布回答

@@ -1,0 +1,25 @@
+from app.models.course import Course, KnowledgePoint, KnowledgeRelation, PathTemplate
+from app.models.enrollment import UserCourseEnrollment
+from app.models.kb import KbChunk, KbDocument
+from app.models.log import CodeRun, QaLog
+from app.models.profile import LearningPath, OnboardingQuiz, PathNode, Profile
+from app.models.question import Question
+from app.models.user import User
+
+__all__ = [
+    "User",
+    "Course",
+    "KnowledgePoint",
+    "KnowledgeRelation",
+    "PathTemplate",
+    "UserCourseEnrollment",
+    "KbDocument",
+    "KbChunk",
+    "QaLog",
+    "CodeRun",
+    "Profile",
+    "LearningPath",
+    "PathNode",
+    "OnboardingQuiz",
+    "Question",
+]
