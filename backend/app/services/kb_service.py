@@ -28,7 +28,14 @@ def process_document(db: Session, doc: KbDocument) -> None:
             cid = f"chunk_{chunk.id}"
             chunk.chroma_id = cid
             chroma_ids.append(cid)
-            metadatas.append({"course_id": course_id, "doc_id": int(doc.id), "chunk_db_id": int(chunk.id)})
+            metadatas.append(
+                {
+                    "course_id": course_id,
+                    "doc_id": int(doc.id),
+                    "chunk_db_id": int(chunk.id),
+                    "source_loc": doc.chapter or doc.title or "",
+                }
+            )
         db.commit()
 
         store.add_chunks(ids=chroma_ids, embeddings=embeddings, documents=chunks, metadatas=metadatas)

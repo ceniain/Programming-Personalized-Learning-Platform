@@ -1,9 +1,10 @@
-"""评测陪练节点：阶段三为代码讲解（沙箱执行在阶段四接入）。"""
+"""评测陪练节点：RAG 检索（带阈值） → 拼 Prompt → 调 LLM 生成错误分析。"""
 
 from app.services import llm
 from app.services.agents.prompts import COACH_SYSTEM
 from app.services.agents.state import AgentState
 from app.services.rag import embedder, store
+from app.services.rag.store import RAG_SIM_THRESHOLD, cosine_sim_from_distance
 
 
 def coach(state: AgentState) -> dict:
@@ -16,14 +17,29 @@ def coach(state: AgentState) -> dict:
     res = store.query(emb, top_k=3, course_id=course_id)
     docs = (res.get("documents") or [[]])[0]
     metas = (res.get("metadatas") or [[]])[0]
+    distances = (res.get("distances") or [[]])[0]
+
     chunks: list[dict] = []
     ids: list[int] = []
-    for d, m in zip(docs, metas):
+    for d, m, dist in zip(docs, metas, distances):
+        sim = cosine_sim_from_distance(dist)
+        if sim < RAG_SIM_THRESHOLD:
+            continue
         chunks.append({"content": d, "source": m.get("source_loc") or "", "chunk_db_id": m.get("chunk_db_id")})
         if m.get("chunk_db_id") is not None:
             ids.append(int(m.get("chunk_db_id")))
 
-    kb_text = "\n\n".join(f"[来源:{c['source']}] {c['content']}" for c in chunks) if chunks else "（无相关片段）"
+    if not chunks:
+        return {
+            "retrieved_chunks": [],
+            "retrieved_ids": [],
+            "draft_answer": (
+                "未检索到与你代码相关的课程资料片段。"
+                "我将基于通用编程常识给你建议，具体课程细节请查阅教材。"
+            ),
+        }
+
+    kb_text = "\n\n".join(f"[来源:{c['source']}] {c['content']}" for c in chunks)
     reason = state.get("guard_reason")
     extra = f"\n\n（上一次回答被风控拒绝，原因：{reason}，请修正。）" if reason else ""
     messages = [

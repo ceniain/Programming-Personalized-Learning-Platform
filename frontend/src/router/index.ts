@@ -11,6 +11,7 @@ const router = createRouter({
       redirect: '/student/dashboard',
       children: [
         { path: 'dashboard', name: 'dashboard', component: () => import('../views/student/Dashboard.vue') },
+        { path: 'review', name: 'review', component: () => import('../views/student/Review.vue') },
         { path: 'courses', name: 'courses', component: () => import('../views/student/CourseSelect.vue') },
         { path: 'onboarding/:courseId', name: 'onboarding', component: () => import('../views/student/Onboarding.vue') },
         { path: 'path/:courseId', name: 'path', component: () => import('../views/student/LearningPath.vue') },

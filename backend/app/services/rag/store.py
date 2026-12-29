@@ -4,6 +4,9 @@ from pathlib import Path
 
 CHROMA_DIR = Path(__file__).resolve().parent.parent.parent / "chroma_data"
 
+# RAG 相似度阈值：cosine 相似度低于该值视为未命中，直接拒答
+RAG_SIM_THRESHOLD = 0.35
+
 _client = None
 _collection = None
 
@@ -30,6 +33,11 @@ def query(embedding: list[float], top_k: int = 5, course_id: int | None = None) 
         where=where,
         include=["documents", "metadatas", "distances"],
     )
+
+
+def cosine_sim_from_distance(distance: float) -> float:
+    """Chroma cosine space 返回的 distance = 1 - similarity。"""
+    return 1.0 - float(distance)
 
 
 def delete_by_ids(ids: list[str]) -> None:

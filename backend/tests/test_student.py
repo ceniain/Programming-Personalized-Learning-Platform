@@ -160,7 +160,14 @@ def test_enroll_onboarding_generates_path():
     questions = r.json()
     assert len(questions) == 12
 
-    answers = [{"question_id": q["id"], "selected": "A"} for q in questions]
+    # 从题库读取标准答案，保证无论题库来源（测试造题/演示题库）都能全对
+    from app.db.session import SessionLocal
+    from app.models.question import Question
+
+    db = SessionLocal()
+    answer_map = {q.id: q.answer for q in db.query(Question).filter(Question.id.in_([x["id"] for x in questions])).all()}
+    db.close()
+    answers = [{"question_id": q["id"], "selected": answer_map.get(q["id"], "A")} for q in questions]
     r = client.post(
         "/api/v1/student/onboarding/submit",
         headers={"Authorization": f"Bearer {token}"},
@@ -265,3 +272,56 @@ def test_profile_me():
     assert "progress" in data
     assert len(data["progress"]) >= 1
     assert data["progress"][0]["course_name"]
+
+
+# ---------- 作答后 SM-2 安排复习 + 知识点详情 ----------
+
+def test_answer_submit_schedules_sm2_review():
+    from datetime import date, timedelta
+
+    course_id = _course_id("python")
+    kps = _ensure_kps(course_id)
+    kp_id = kps[0][0]
+    _seed_quiz(course_id)
+    _seed_concept(course_id, kp_id)
+    token = _student_token("stage5_sm2_student@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/api/v1/student/enroll", headers=headers, json={"course_ids": [course_id]})
+    r = client.get("/api/v1/student/onboarding", params={"course_id": course_id}, headers=headers)
+    qs = r.json()
+    client.post(
+        "/api/v1/student/onboarding/submit",
+        headers=headers,
+        json={"course_id": course_id, "answers": [{"question_id": q["id"], "selected": "A"} for q in qs]},
+    )
+
+    q = _get_question(kp_id, "concept")
+    assert q is not None
+
+    # 第 1 次答对：间隔 1 天，下次复习为明天
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": q.id, "selected": "A"})
+    review = r.json()["review"]
+    assert review["interval_days"] == 1
+    assert review["next_review_at"] == (date.today() + timedelta(days=1)).isoformat()
+
+    # 第 2 次答对：间隔增长到 6 天
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": q.id, "selected": "A"})
+    assert r.json()["review"]["interval_days"] == 6
+
+    # 答错：间隔重置为 1 天
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": q.id, "selected": "B"})
+    assert r.json()["review"]["interval_days"] == 1
+
+    # 知识点详情含讲解摘要与掌握度
+    r = client.get(f"/api/v1/student/knowledge/{kp_id}", headers=headers)
+    assert r.status_code == 200, r.text
+    detail = r.json()
+    assert detail["name"] and detail["summary"] is not None and "mastery" in detail
+
+    # 画像返回复习计划（今日 + 即将到期）
+    r = client.get("/api/v1/profile/me", headers=headers)
+    data = r.json()
+    assert "review_today" in data and "review_upcoming" in data
+    assert len(data["review_upcoming"]) >= 1
+    assert data["review_upcoming"][0]["kp_name"]

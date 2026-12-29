@@ -24,9 +24,34 @@ export interface PathNode {
   id: number
   kp_id: number
   kp_name: string
+  summary: string | null
+  mastery: number
   status: string
   sort: number
+  ease_factor: number
+  interval_days: number
   next_review_at: string | null
+}
+
+export interface KnowledgeInfo {
+  id: number
+  course_id: number
+  name: string
+  summary: string | null
+  difficulty: number
+  mastery: number
+}
+
+export interface ReviewItem {
+  node_id: number
+  kp_id: number
+  kp_name: string
+  course_id: number
+  course_name: string
+  status: string
+  next_review_at: string
+  interval_days: number
+  ease_factor: number
 }
 
 export interface GraphData {
@@ -39,7 +64,8 @@ export interface ProfileData {
   mastery: Record<string, number>
   streak_days: number
   progress: { course_id: number; course_name: string; total: number; mastered: number }[]
-  review_today: { node_id: number; kp_id: number; status: string }[]
+  review_today: ReviewItem[]
+  review_upcoming: ReviewItem[]
   mistakes: { id: number; language: string; code: string; stderr: string; created_at: string | null }[]
 }
 
@@ -75,6 +101,11 @@ export async function getGraph(courseId: number): Promise<GraphData> {
 
 export async function getExercises(kpId: number): Promise<Question[]> {
   const { data } = await http.get('/student/exercises', { params: { kp_id: kpId } })
+  return data
+}
+
+export async function getKnowledge(kpId: number): Promise<KnowledgeInfo> {
+  const { data } = await http.get(`/student/knowledge/${kpId}`)
   return data
 }
 

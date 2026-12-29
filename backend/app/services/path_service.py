@@ -6,7 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.models.course import KnowledgePoint, KnowledgeRelation
 from app.models.profile import LearningPath, PathNode, Profile
-from app.services.agents.planner import MASTERED_THRESHOLD, REMEDIAL_THRESHOLD, topological_sort
+from app.services.agents.path_utils import (
+    MASTERED_THRESHOLD,
+    REMEDIAL_THRESHOLD,
+    topological_sort,
+)
 
 
 def get_mastery(db: Session, user_id: int) -> dict[str, int]:

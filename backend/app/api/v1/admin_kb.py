@@ -13,7 +13,7 @@ from app.services.kb_service import delete_document, process_document
 from app.services.rag import embedder, store
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
-ALLOWED_EXT = {".pdf", ".md", ".txt"}
+ALLOWED_EXT = {".pdf", ".md", ".txt", ".docx"}
 
 router = APIRouter(prefix="/admin/kb", tags=["知识库管理"])
 
@@ -31,7 +31,7 @@ def upload_document(
         raise HTTPException(400, "课程不存在")
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 PDF / Markdown / TXT")
+        raise HTTPException(400, "仅支持 PDF / Word(docx) / Markdown / TXT")
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     save_path = UPLOAD_DIR / f"{uuid4().hex}{ext}"

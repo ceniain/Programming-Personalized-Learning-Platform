@@ -17,13 +17,24 @@
     </el-alert>
 
     <!-- 今日待复习 -->
-    <el-card v-if="reviewToday.length" class="mb">
-      <template #header><b>今日待复习</b></template>
-      <el-row :gutter="12">
+    <el-card class="mb">
+      <template #header>
+        <div class="card-head">
+          <b>今日待复习（{{ reviewToday.length }}）</b>
+          <el-button link type="primary" size="small" @click="$router.push('/student/review')">查看复习计划 →</el-button>
+        </div>
+      </template>
+      <el-empty
+        v-if="!reviewToday.length"
+        :image-size="56"
+        description="今日暂无到期复习；完成练习后，系统会按 SM-2 算法自动安排复习时间"
+      />
+      <el-row v-else :gutter="12">
         <el-col v-for="n in reviewToday" :key="n.node_id" :span="6">
-          <el-card shadow="hover" class="review-card">
-            <div class="review-status">{{ n.status }}</div>
-            <div class="review-kp">知识点 #{{ n.kp_id }}</div>
+          <el-card shadow="hover" class="review-card" @click="goLearn(n)">
+            <div class="review-status">{{ n.course_name }}</div>
+            <div class="review-kp">{{ n.kp_name }}</div>
+            <div class="review-date">应复习日期：{{ n.next_review_at }}</div>
           </el-card>
         </el-col>
       </el-row>
@@ -49,10 +60,16 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { listCourses, getProfile, type Course, type ProfileData } from '../../api/student'
+import { useRouter } from 'vue-router'
+import { listCourses, getProfile, type Course, type ProfileData, type ReviewItem } from '../../api/student'
 
+const router = useRouter()
 const enrolled = ref<Course[]>([])
 const reviewToday = ref<ProfileData['review_today']>([])
+
+function goLearn(n: ReviewItem) {
+  router.push({ path: `/student/learn/${n.node_id}`, query: { kp_id: String(n.kp_id), name: n.kp_name } })
+}
 
 onMounted(async () => {
   try {
@@ -85,16 +102,28 @@ onMounted(async () => {
   font-size: 13px;
   margin: 8px 0 12px;
 }
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 .review-card {
   text-align: center;
+  cursor: pointer;
 }
 .review-status {
   color: #e6a23c;
-  font-weight: 600;
+  font-size: 12px;
 }
 .review-kp {
   margin-top: 6px;
-  color: #666;
-  font-size: 13px;
+  color: #333;
+  font-weight: 600;
+  font-size: 14px;
+}
+.review-date {
+  margin-top: 4px;
+  color: #999;
+  font-size: 12px;
 }
 </style>

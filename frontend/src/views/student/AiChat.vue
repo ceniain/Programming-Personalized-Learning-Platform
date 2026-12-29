@@ -25,8 +25,10 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { listCourses, askStream, type Course } from '../../api/student'
 
+const route = useRoute()
 const courses = ref<Course[]>([])
 const courseId = ref<number | null>(null)
 const messages = ref<{ role: string; content: string; meta?: any }[]>([])
@@ -36,6 +38,11 @@ const msgRef = ref<HTMLDivElement>()
 
 onMounted(async () => {
   courses.value = await listCourses()
+  if (route.query.course_id) courseId.value = Number(route.query.course_id)
+  if (route.query.q) {
+    input.value = String(route.query.q)
+    await send()
+  }
 })
 
 async function scrollBottom() {

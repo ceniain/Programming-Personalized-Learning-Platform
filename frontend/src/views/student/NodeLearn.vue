@@ -5,7 +5,32 @@
       <el-button @click="$router.back()">返回路径</el-button>
     </div>
 
-    <el-empty v-if="!loading && questions.length === 0" description="该知识点暂无练习题" />
+    <!-- 知识点讲解 -->
+    <el-card v-if="kp" class="kp-card">
+      <template #header>
+        <div class="kp-header">
+          <b>知识点讲解</b>
+          <div class="kp-tags">
+            <el-tag size="small" type="info">难度 {{ kp.difficulty }}</el-tag>
+            <el-tag size="small" :type="kp.mastery >= 90 ? 'success' : kp.mastery >= 30 ? 'warning' : 'info'">
+              掌握度 {{ kp.mastery }}
+            </el-tag>
+          </div>
+        </div>
+      </template>
+      <p class="kp-summary">{{ kp.summary || '暂无知识点讲解，等待管理员补充资料。' }}</p>
+      <el-button
+        link
+        type="primary"
+        size="small"
+        @click="$router.push({ path: '/student/chat', query: { q: `请讲解一下${kpName}`, course_id: kp.course_id } })"
+      >
+        去 AI 答疑深入提问 →
+      </el-button>
+    </el-card>
+
+    <h3 class="section-title">课后练习（{{ questions.length }} 题）</h3>
+    <el-empty v-if="!loading && questions.length === 0" description="该知识点暂无练习题，等待管理员补充题库" />
 
     <el-card v-for="q in questions" :key="q.id" class="q-card">
       <div class="q-type">
@@ -23,7 +48,8 @@
 
       <!-- 代码题 -->
       <div v-else-if="q.type === 'code'">
-        <el-input v-model="codes[q.id]" type="textarea" :rows="6" class="code-input" placeholder="在此编写代码" />
+        <div class="code-hint">编程语言：{{ q.language === 'c' ? 'C 语言' : 'Python' }}（提交后将在沙箱中编译/运行并比对测试用例）</div>
+        <el-input v-model="codes[q.id]" type="textarea" :rows="10" class="code-input" placeholder="在此编写代码" />
       </div>
 
       <div class="q-actions">
@@ -36,6 +62,9 @@
         </template>
         <div v-if="results[q.id].explanation" class="explain">解析：{{ results[q.id].explanation }}</div>
         <div v-if="results[q.id].feedback" class="explain">提示：{{ results[q.id].feedback }}</div>
+        <div v-if="results[q.id].review" class="explain">
+          复习安排：下次复习 {{ results[q.id].review.next_review_at }}（间隔 {{ results[q.id].review.interval_days }} 天）
+        </div>
       </el-alert>
     </el-card>
   </div>
@@ -45,12 +74,13 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { getExercises, submitAnswer, type Question } from '../../api/student'
+import { getExercises, getKnowledge, submitAnswer, type KnowledgeInfo, type Question } from '../../api/student'
 
 const route = useRoute()
 const kpId = Number(route.query.kp_id || 0)
 const kpName = String(route.query.name || '')
 
+const kp = ref<KnowledgeInfo | null>(null)
 const questions = ref<Question[]>([])
 const selections = ref<Record<number, string>>({})
 const codes = ref<Record<number, string>>({})
@@ -71,11 +101,18 @@ function typeTag(t: string) {
 }
 
 onMounted(async () => {
-  questions.value = await getExercises(kpId)
-  for (const q of questions.value) {
-    if (q.type === 'code' && q.starter_code) codes.value[q.id] = q.starter_code
+  try {
+    const [knowledge, exercises] = await Promise.all([getKnowledge(kpId), getExercises(kpId)])
+    kp.value = knowledge
+    questions.value = exercises
+    for (const q of exercises) {
+      if (q.type === 'code' && q.starter_code) codes.value[q.id] = q.starter_code
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 })
 
 async function submit(q: Question) {
@@ -86,6 +123,7 @@ async function submit(q: Question) {
     else payload.selected = selections.value[q.id]
     const res = await submitAnswer(payload)
     results.value[q.id] = res
+    if (kp.value && res.mastery != null) kp.value.mastery = res.mastery
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -103,22 +141,67 @@ async function submit(q: Question) {
   align-items: center;
   justify-content: space-between;
 }
+.kp-card {
+  margin-bottom: 16px;
+}
+.kp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.kp-tags {
+  display: flex;
+  gap: 6px;
+}
+.kp-summary {
+  margin: 0 0 8px;
+  line-height: 1.8;
+  color: #333;
+}
+.section-title {
+  font-size: 15px;
+  margin: 4px 0 12px;
+}
 .q-card {
   margin-bottom: 12px;
 }
 .q-type {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 12px;
 }
 .stem {
   font-weight: 600;
+  line-height: 1.6;
 }
 .options {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+}
+.options :deep(.el-radio) {
+  height: auto;
+  min-height: 32px;
+  margin-right: 0;
+  padding: 4px 0;
+  align-items: flex-start;
+  white-space: normal;
+  line-height: 1.6;
+}
+.options :deep(.el-radio__input) {
+  margin-top: 4px;
+}
+.options :deep(.el-radio__label) {
+  white-space: normal;
+  word-break: break-word;
+}
+.code-hint {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 8px;
 }
 .code-input :deep(textarea) {
   font-family: Consolas, monospace;

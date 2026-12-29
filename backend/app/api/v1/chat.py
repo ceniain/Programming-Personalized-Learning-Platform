@@ -11,6 +11,7 @@ from app.db.session import SessionLocal
 from app.models.log import QaLog
 from app.models.user import User
 from app.services.agents.graph import graph_app
+from app.services.path_service import get_mastery
 
 router = APIRouter(prefix="/chat", tags=["AI 答疑"])
 
@@ -27,12 +28,19 @@ def ask(body: AskRequest, user: User = Depends(get_current_user)):
         raise HTTPException(400, "问题不能为空")
 
     def event_stream():
+        db = SessionLocal()
+        try:
+            mastery = get_mastery(db, user.id)
+        finally:
+            db.close()
+
         state = graph_app.invoke(
             {
                 "user_id": int(user.id),
                 "question": body.question,
                 "code": body.code,
                 "course_id": body.course_id,
+                "mastery": mastery,
                 "regenerate_count": 0,
             }
         )

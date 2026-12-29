@@ -91,10 +91,25 @@ async function submit() {
 .q-options {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
 }
-.q-option {
-  height: 28px;
+.q-options :deep(.el-radio) {
+  height: auto;
+  min-height: 32px;
+  margin-right: 0;
+  padding: 4px 0;
+  align-items: flex-start;
+  white-space: normal;
+  line-height: 1.6;
+}
+.q-options :deep(.el-radio__input) {
+  margin-top: 4px;
+}
+.q-options :deep(.el-radio__label) {
+  white-space: normal;
+  word-break: break-word;
 }
 .actions {
   margin-top: 16px;

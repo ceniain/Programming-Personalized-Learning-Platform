@@ -7,6 +7,7 @@ class AgentState(TypedDict, total=False):
     question: str          # 学生输入
     code: str              # 代码（练习场景）
     course_id: int | None  # 课程过滤范围
+    mastery: dict          # 学生掌握度画像 {str(kp_id): 0~100}，由 /chat/ask 注入
     retrieved_chunks: list  # RAG 命中切片 [{content, source, chunk_db_id}]
     retrieved_ids: list     # 命中的 kb_chunk id
     draft_answer: str      # Tutor/Coach 草稿

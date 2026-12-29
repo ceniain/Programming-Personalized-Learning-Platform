@@ -17,7 +17,7 @@
           <el-input v-model="upload.chapter" placeholder="如 第 3 章" style="width: 150px" />
         </el-form-item>
         <el-form-item label="文件">
-          <input type="file" accept=".pdf,.md,.txt" @change="onFileChange" />
+          <input type="file" accept=".pdf,.docx,.md,.txt" @change="onFileChange" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="uploading" @click="doUpload">上传并处理</el-button>

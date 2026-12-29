@@ -4,6 +4,7 @@
       <div class="logo">编程个性化学习平台</div>
       <el-menu :default-active="active" router class="menu">
         <el-menu-item index="/student/dashboard">首页</el-menu-item>
+        <el-menu-item index="/student/review">今日复习</el-menu-item>
         <el-menu-item index="/student/courses">选择方向</el-menu-item>
         <el-menu-item index="/student/chat">AI 答疑</el-menu-item>
         <el-menu-item index="/student/code">在线 IDE</el-menu-item>
