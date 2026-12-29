@@ -233,6 +233,54 @@ def section_agents(db) -> None:
     log("")
 
 
+def section_v13(db) -> None:
+    """V1.3 方案 A 回归：Planner 真实 BKT / Tutor 画像 / RAG 阈值 / Guardian 预筛。"""
+    log("## V1.3 方案 A 回归：智能体深化四项")
+    log("")
+
+    python_id = db.query(Course).filter(Course.code == "python").first().id
+    kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == python_id).all()
+
+    # 1) Planner 用两个不同 mastery 的学生对比路径状态分布
+    from app.services.agents.planner import build_path
+    mastery_low = {str(k.id): 0 for k in kps}
+    mastery_high = {str(k.id): 95 for k in kps}
+    nodes_low = build_path(python_id, mastery_low)
+    nodes_high = build_path(python_id, mastery_high)
+    low_statuses = {n["status"] for n in nodes_low}
+    high_statuses = {n["status"] for n in nodes_high}
+    planner_ok = ("pending" in low_statuses) and ("mastered" in high_statuses)
+    log(f"- Planner 真实 BKT：低掌握度→{sorted(low_statuses)}，高掌握度→{sorted(high_statuses)}，{'PASS' if planner_ok else 'FAIL'}")
+
+    # 2) Tutor 画像注入：Top-3 薄弱知识点出现在注入片段
+    from app.services.agents.tutor import _build_profile_hint
+    mastery_mix = {str(k.id): (10 if i < 3 else 80) for i, k in enumerate(kps)}
+    hint = _build_profile_hint(mastery_mix, python_id)
+    weak_names = [k.name for i, k in enumerate(kps) if i < 3]
+    hint_ok = all(name in hint for name in weak_names)
+    log(f"- Tutor 画像注入：薄弱知识点 {weak_names} 全部出现={'PASS' if hint_ok else 'FAIL'}")
+
+    # 3) RAG 阈值：距离/相似度换算与阈值判定
+    from app.services.rag.store import RAG_SIM_THRESHOLD, cosine_sim_from_distance
+    sim_pass = cosine_sim_from_distance(0.2)
+    sim_block = cosine_sim_from_distance(0.8)
+    rag_ok = (sim_pass >= RAG_SIM_THRESHOLD) and (sim_block < RAG_SIM_THRESHOLD)
+    log(f"- RAG 阈值（阈值={RAG_SIM_THRESHOLD}）：距离0.2→{sim_pass:.2f} 通过，距离0.8→{sim_block:.2f} 拒答，{'PASS' if rag_ok else 'FAIL'}")
+
+    # 4) Guardian 规则预筛：无关草稿 overlap=0 直接拒答
+    from app.services.agents.guardian import _keyword_overlap, guardian
+    chunks = [{"content": "Python 列表推导式用于快速生成列表 [x for x in range(10)]"}]
+    overlap_zero = _keyword_overlap("今天天气不错适合散步", chunks)
+    overlap_hit = _keyword_overlap("列表推导式是生成列表的简洁方式", chunks)
+    guard_state = guardian({"draft_answer": "今天天气不错适合散步", "retrieved_chunks": chunks})
+    guard_ok = (overlap_zero == 0.0) and (overlap_hit > 0.0) and (guard_state.get("guard_result") == "regenerated")
+    log(f"- Guardian 预筛：无关 overlap={overlap_zero:.2f}，相关 overlap={overlap_hit:.2f}，预筛拦截={'PASS' if guard_ok else 'FAIL'}")
+
+    overall = all([planner_ok, hint_ok, rag_ok, guard_ok])
+    log(f"- 总结：{'全部通过' if overall else '存在失败项'}")
+    log("")
+
+
 def main() -> int:
     log("# 核心机制验证报告")
     log("")
@@ -245,6 +293,7 @@ def main() -> int:
         section_sm2()
         section_rag(db)
         section_agents(db)
+        section_v13(db)
     finally:
         db.close()
 

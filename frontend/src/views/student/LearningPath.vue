@@ -20,6 +20,15 @@
             <b>{{ n.kp_name || `知识点 #${n.kp_id}` }}</b>
             <el-tag size="small" :type="statusType(n.status)">{{ statusLabel(n.status) }}</el-tag>
           </div>
+          <div class="node-mastery">
+            <span class="mastery-label">掌握度</span>
+            <el-progress
+              :percentage="n.mastery ?? 0"
+              :stroke-width="6"
+              :color="masteryColor(n.mastery ?? 0)"
+              style="flex: 1; margin-left: 8px"
+            />
+          </div>
           <div class="node-action">点击进入学习 →</div>
         </el-card>
       </el-timeline-item>
@@ -44,6 +53,12 @@ function statusLabel(s: string) {
 
 function statusType(s: string) {
   return { pending: 'info', learning: 'warning', mastered: 'success', review: 'danger' }[s] as any
+}
+
+function masteryColor(m: number) {
+  if (m >= 90) return '#52c41a'
+  if (m >= 60) return '#faad14'
+  return '#ff4d4f'
 }
 
 function go(n: PathNode) {
@@ -77,5 +92,15 @@ onMounted(async () => {
   margin-top: 8px;
   color: #1890ff;
   font-size: 13px;
+}
+.node-mastery {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+}
+.mastery-label {
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
 }
 </style>

@@ -10,7 +10,10 @@
     <div class="messages" ref="msgRef">
       <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
         <div class="bubble">{{ m.content }}</div>
-        <div v-if="m.meta" class="meta">Guardian：{{ m.meta.guard }} · 引用 {{ m.meta.sources }} 条</div>
+      <div v-if="m.meta" class="meta">
+        <el-tag size="small" type="success" effect="plain" style="margin-right: 6px">个性化</el-tag>
+        Guardian：{{ m.meta.guard }} · 引用 {{ m.meta.sources }} 条
+      </div>
       </div>
       <div v-if="streaming" class="msg assistant"><div class="bubble">思考中...</div></div>
     </div>
