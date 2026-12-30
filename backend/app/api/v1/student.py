@@ -38,6 +38,29 @@ class AnswerSubmit(BaseModel):
     question_id: int
     selected: str | None = None
     code: str | None = None
+    source: str | None = None  # onboarding / node / ide / retry
+    stdin: str | None = None  # 自由练习时的自定义输入
+    language: str | None = None  # 正式判分所选语言（python / c / cpp / java），缺省用题目语言
+
+
+SUPPORTED_LANGUAGES = ("python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp")
+
+
+def _starters_by_language(q: Question, cases: list[dict]) -> dict:
+    """各语言预置代码：Python 题额外生成对应的 C++ 骨架，便于多语言正式判分。"""
+    starters: dict[str, str | None] = {lang: None for lang in SUPPORTED_LANGUAGES}
+    if q.language in starters:
+        starters[q.language] = q.starter_code
+    if q.language == "python" and q.starter_code:
+        try:
+            from app.services.sandbox import cpp_harness
+
+            cpp_starter = cpp_harness.build_cpp_starter(q.starter_code, cases, executor.derive_entry(q.starter_code))
+            if cpp_starter:
+                starters["cpp"] = cpp_starter
+        except Exception:
+            pass
+    return starters
 
 
 def _question_public(q: Question) -> dict:
@@ -91,8 +114,12 @@ def submit_onboarding(body: OnboardingSubmit, user: User = Depends(get_current_u
     correct_rate = correct / total if total else 0.0
 
     kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == body.course_id).all()
-    p_l0 = init_mastery(correct_rate)
-    mastery = {str(k.id): mastery_to_percent(p_l0) for k in kps}
+    # 按 kp 难度分化初始掌握度：简单 kp 偏高、困难 kp 偏低，避免全课程同一个数值
+    base = max(30.0, correct_rate * 100)
+    mastery = {}
+    for kp in kps:
+        diff_bonus = (3 - (kp.difficulty or 3)) * 10  # difficulty 1 → +20, 3 → 0, 5 → -20
+        mastery[str(kp.id)] = int(max(30.0, min(95.0, base + diff_bonus)))
     save_mastery(db, user.id, mastery)
 
     nodes = generate_path(db, user.id, body.course_id, mastery)
@@ -152,6 +179,58 @@ def get_knowledge(kp_id: int, user: User = Depends(get_current_user), db: Sessio
     }
 
 
+@router.get("/problems")
+def list_problems(
+    course_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """编程题单（力扣风格）：按课程筛选，返回题号/难度/题干摘要/通过率。"""
+    from app.models.answer import AnswerRecord
+    q = db.query(Question).filter(Question.type == "code")
+    if course_id:
+        q = q.filter(Question.course_id == course_id)
+    questions = q.order_by(Question.difficulty, Question.id).all()
+
+    # 通过率按「用户」维度统计：通过人数 / 作答人数（同一用户重复提交不拉低/拉高通过率，通过即 100%）
+    # 自由练习 is_correct 为 NULL，不参与统计
+    from sqlalchemy import case, func as sa_func
+    rows = (
+        db.query(
+            AnswerRecord.question_id,
+            sa_func.count(sa_func.distinct(AnswerRecord.user_id)),
+            sa_func.count(sa_func.distinct(case((AnswerRecord.is_correct == 1, AnswerRecord.user_id)))),
+        )
+        .filter(AnswerRecord.is_correct.isnot(None))
+        .group_by(AnswerRecord.question_id)
+        .all()
+    )
+    pass_rates = {qid: (passed / attempted if attempted else None) for qid, attempted, passed in rows}
+    my_passed = {
+        r[0]
+        for r in db.query(AnswerRecord.question_id)
+        .filter(AnswerRecord.user_id == user.id, AnswerRecord.is_correct == 1)
+        .distinct()
+        .all()
+    }
+
+    return [
+        {
+            "id": q.id,
+            "course_id": q.course_id,
+            "kp_id": q.kp_id,
+            "difficulty": q.difficulty,
+            "difficulty_label": {1: "简单", 2: "简单", 3: "中等", 4: "中等", 5: "困难"}.get(q.difficulty, "中等"),
+            "title": (q.stem or "").split("\n")[0][:60],
+            "language": q.language,
+            "has_test_cases": bool(q.test_cases_json and json.loads(q.test_cases_json)),
+            "pass_rate": round(pass_rates[q.id] * 100, 1) if pass_rates.get(q.id) is not None else None,
+            "passed_by_me": q.id in my_passed,
+        }
+        for q in questions
+    ]
+
+
 @router.get("/graph")
 def get_graph(course_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
@@ -172,6 +251,39 @@ def get_graph(course_id: int, user: User = Depends(get_current_user), db: Sessio
 def get_exercises(kp_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     questions = db.query(Question).filter(Question.kp_id == kp_id).all()
     return [_question_public(q) for q in questions]
+
+
+@router.get("/question/{question_id}")
+def get_question_detail(question_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """题目详情：题单跳转 IDE 时按 id 加载题干、starter_code、判分模式。"""
+    q = db.get(Question, question_id)
+    if q is None:
+        raise HTTPException(404, "题目不存在")
+    cases = json.loads(q.test_cases_json) if q.test_cases_json else []
+    if not cases:
+        judge_mode = "free"
+    elif any(executor.classify_case(c) != "stdin" for c in cases):
+        judge_mode = "leetcode"
+    else:
+        judge_mode = "stdin"
+    return {
+        "id": q.id,
+        "course_id": q.course_id,
+        "kp_id": q.kp_id,
+        "type": q.type,
+        "stem": q.stem,
+        "options_json": q.options_json,
+        "difficulty": q.difficulty,
+        "language": q.language,
+        "starter_code": q.starter_code,
+        "test_cases_json": q.test_cases_json,
+        "explanation": q.explanation,
+        "has_test_cases": bool(cases),
+        "case_count": len(cases),
+        "judge_mode": judge_mode,
+        "supported_languages": list(SUPPORTED_LANGUAGES),
+        "starter_by_language": _starters_by_language(q, cases),
+    }
 
 
 def _update_sm2(db: Session, user_id: int, course_id: int, kp_id: int, passed: bool, mastery_pct: int) -> dict | None:
@@ -204,11 +316,20 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
         raise HTTPException(404, "题目不存在")
 
     feedback = ""
+    result: dict = {}
     if q.type == "code":
         test_cases = json.loads(q.test_cases_json) if q.test_cases_json else None
-        result = executor.run_code(q.language or "python", body.code or "", test_cases)
-        passed = bool(result.get("passed"))
-        if not passed:
+        judge_lang = body.language if body.language in SUPPORTED_LANGUAGES else (q.language or "python")
+        result = executor.run_code(
+            judge_lang,
+            body.code or "",
+            test_cases,
+            entry=executor.derive_entry(q.starter_code),
+            stdin=body.stdin,
+            starter_code=q.starter_code,
+        )
+        passed = result.get("passed")  # True / False / None（无测试用例 = 自由练习）
+        if passed is False:
             messages = [
                 {"role": "system", "content": COACH_SYSTEM},
                 {"role": "user", "content": f"题目：{q.stem}\n学生代码：\n{body.code}\n错误输出：\n{result.get('stderr','')}\n请给出提示（不给答案）"},
@@ -220,10 +341,11 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
     else:
         passed = (q.answer == body.selected)
 
-    # BKT 更新掌握度 + SM-2 安排复习
+    # BKT 更新掌握度 + SM-2 安排复习（自由练习无判分结果，不更新画像）
     mastery = get_mastery(db, user.id)
+    mastery_before = mastery.get(str(q.kp_id), 0) if q.kp_id else None
     review = None
-    if q.kp_id is not None:
+    if q.kp_id is not None and passed is not None:
         kp_key = str(q.kp_id)
         p_l = mastery.get(kp_key, 30) / 100.0
         new_p = bkt_update(p_l, passed)
@@ -231,10 +353,85 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
         save_mastery(db, user.id, mastery)
         review = _update_sm2(db, user.id, q.course_id, q.kp_id, passed, mastery[kp_key])
 
+    # 落库作答记录（错题本/通过率/练习记录的数据基础）；自由练习 is_correct=NULL，不计入通过率
+    from app.models.answer import AnswerRecord
+    is_correct = None if passed is None else (1 if passed else 0)
+    score = None
+    if q.type == "code" and result.get("total"):
+        score = round(result.get("passed_count", 0) / result["total"], 3)
+    db.add(AnswerRecord(
+        user_id=user.id,
+        question_id=q.id,
+        course_id=q.course_id,
+        kp_id=q.kp_id,
+        question_type=q.type,
+        source=body.source or "node",
+        student_answer=(body.code or body.selected or "")[:5000],
+        is_correct=is_correct,
+        score=score,
+        mastery_before=mastery_before,
+        mastery_after=mastery.get(str(q.kp_id)) if q.kp_id else None,
+    ))
+    db.commit()
+
     return {
         "passed": passed,
+        "mode": result.get("mode") if q.type == "code" else None,
+        "cases": result.get("cases", []),
+        "passed_count": result.get("passed_count", 0),
+        "total": result.get("total", 0),
+        "stdout": result.get("stdout", ""),
+        "stderr": result.get("stderr", ""),
+        "compile_error": result.get("compile_error", False),
         "explanation": q.explanation,
         "feedback": feedback,
         "mastery": mastery.get(str(q.kp_id), 0) if q.kp_id else None,
         "review": review,
     }
+
+
+# ==================== 学生留言（对题目有疑问 → 向管理员提问） ====================
+
+class MessageCreate(BaseModel):
+    question_id: int | None = None
+    content: str
+
+
+def _message_out(m, db: Session) -> dict:
+    q = db.get(Question, m.question_id) if m.question_id else None
+    return {
+        "id": m.id,
+        "question_id": m.question_id,
+        "question_title": (q.stem or "").split("\n")[0][:60] if q else None,
+        "content": m.content,
+        "admin_reply": m.admin_reply,
+        "status": m.status,
+        "created_at": m.created_at.isoformat() if m.created_at else None,
+        "replied_at": m.replied_at.isoformat() if m.replied_at else None,
+    }
+
+
+@router.post("/messages")
+def create_message(body: MessageCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """学生就某道题向管理员留言提问。"""
+    content = body.content.strip()
+    if not content:
+        raise HTTPException(400, "留言内容不能为空")
+    if body.question_id is not None and db.get(Question, body.question_id) is None:
+        raise HTTPException(404, "题目不存在")
+    from app.models.message import Message
+
+    m = Message(student_id=user.id, question_id=body.question_id, content=content[:2000])
+    db.add(m)
+    db.commit()
+    db.refresh(m)
+    return _message_out(m, db)
+
+
+@router.get("/messages")
+def list_my_messages(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """查看自己发过的留言及管理员回复。"""
+    from app.models.message import Message
+
+    ms = db.query(Message).filter(Message.student_id == user.id).order_by(Message.id.desc()).limit(100).all()
+    return [_message_out(m, db) for m in ms]

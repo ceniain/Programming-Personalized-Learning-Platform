@@ -29,9 +29,10 @@
           {{ row.answer ? (row.options ? `${row.answer}${row.options[letterIndex(row.answer)] ? '. ' + row.options[letterIndex(row.answer)].slice(0, 12) : ''}` : row.answer.slice(0, 12)) : '-' }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150">
+      <el-table-column label="操作" width="240">
         <template #default="{ row }">
           <el-button size="small" @click="openDialog(row)">编辑</el-button>
+          <el-button v-if="row.type === 'code'" size="small" type="primary" plain @click="openTc(row)">测试用例</el-button>
           <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
@@ -81,21 +82,20 @@
           <el-form-item label="语言">
             <el-select v-model="dialog.language" style="width: 160px">
               <el-option label="Python" value="python" />
+              <el-option label="Python3" value="python3" />
               <el-option label="C 语言" value="c" />
+              <el-option label="C++" value="cpp" />
+              <el-option label="Java" value="java" />
+              <el-option label="JavaScript" value="javascript" />
+              <el-option label="TypeScript" value="typescript" />
+              <el-option label="C#" value="csharp" />
             </el-select>
           </el-form-item>
           <el-form-item label="预置代码">
             <el-input v-model="dialog.starter_code" type="textarea" :rows="4" />
           </el-form-item>
           <el-form-item label="测试用例">
-            <div class="tc-list">
-              <div v-for="(tc, i) in dialog.testCases" :key="i" class="tc-row">
-                <el-input v-model="tc.input" placeholder="输入" style="width: 45%" />
-                <el-input v-model="tc.expected" placeholder="期望输出" style="width: 45%" />
-                <el-button size="small" type="danger" @click="dialog.testCases.splice(i, 1)">删</el-button>
-              </div>
-              <el-button size="small" @click="dialog.testCases.push({ input: '', expected: '' })">+ 添加用例</el-button>
-            </div>
+            <div class="tc-hint">保存后请在题目列表点击「测试用例」按钮维护正式判分用例（无测试用例时题目为自由练习，不判对错）。</div>
           </el-form-item>
         </template>
 
@@ -113,6 +113,48 @@
         <el-button type="primary" :loading="dialog.saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 测试用例维护（正式判分 / 调试用例） -->
+    <el-dialog v-model="tcDialog.visible" :title="`测试用例 - ${tcDialog.title}`" width="760px" top="5vh">
+      <el-alert type="info" :closable="false" style="margin-bottom: 10px">
+        <template #title>
+          正式判分（LeetCode 模式）：按「函数调用」或「表达式」用例自动构造输入、调用函数、结构化比较；
+          「输入输出」用于调试或 C 语言题。留空保存 = 自由练习（不判对错）。
+        </template>
+      </el-alert>
+      <div class="tc-entry">入口函数：<b>{{ tcDialog.entry || '未识别（请确认预置代码含 class Solution 或 def 函数）' }}</b></div>
+
+      <div v-for="(tc, i) in tcDialog.cases" :key="i" class="tc-item">
+        <div class="tc-item-head">
+          <span>用例 {{ i + 1 }}</span>
+          <el-radio-group v-model="tc.kind" size="small">
+            <el-radio-button value="args">函数调用 args</el-radio-button>
+            <el-radio-button value="call">表达式 call</el-radio-button>
+            <el-radio-button value="input">输入输出</el-radio-button>
+          </el-radio-group>
+          <el-button size="small" type="danger" @click="tcDialog.cases.splice(i, 1)">删除</el-button>
+        </div>
+        <el-input
+          v-model="tc.input"
+          type="textarea"
+          :rows="2"
+          :placeholder="tcPlaceholder(tc.kind, 'input')"
+        />
+        <el-input
+          v-model="tc.expected"
+          type="textarea"
+          :rows="2"
+          style="margin-top: 6px"
+          :placeholder="tcPlaceholder(tc.kind, 'expected')"
+        />
+      </div>
+      <el-button size="small" @click="addTcCase">+ 添加用例</el-button>
+
+      <template #footer>
+        <el-button @click="tcDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="tcDialog.saving" @click="saveTc">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -126,6 +168,7 @@ import {
   createQuestion,
   updateQuestion,
   deleteQuestion,
+  updateTestCases,
   type AdminCourse,
   type AdminKp,
   type AdminQuestion,
@@ -151,10 +194,115 @@ const dialog = reactive({
   answer: '',
   language: 'python',
   starter_code: '',
-  testCases: [{ input: '', expected: '' }] as { input: string; expected: string }[],
+  testCases: [] as Record<string, any>[],
   concept_rubric: '',
   explanation: '',
 })
+
+// 测试用例维护弹窗
+type TcKind = 'args' | 'call' | 'input'
+interface TcEdit {
+  kind: TcKind
+  input: string
+  expected: string
+  extra: Record<string, any>
+}
+
+const tcDialog = reactive({
+  visible: false,
+  saving: false,
+  questionId: 0,
+  title: '',
+  entry: '',
+  cases: [] as TcEdit[],
+})
+
+function deriveEntry(starter: string | null): string {
+  if (!starter) return ''
+  const m1 = starter.match(/class\s+Solution[\s\S]*?def\s+(\w+)\s*\(/)
+  if (m1) return m1[1]
+  const m2 = starter.match(/^def\s+(\w+)\s*\(/m)
+  return m2 ? m2[1] : ''
+}
+
+function tcPlaceholder(kind: TcKind, field: 'input' | 'expected'): string {
+  if (field === 'input') {
+    if (kind === 'args') return '参数数组（JSON），例如 [[2,7,11,15], 9]'
+    if (kind === 'call') return '调用表达式，例如 to_list(Solution().reverseList(build_list([1,2,3])))'
+    return '程序 stdin 输入（例如 5）'
+  }
+  if (kind === 'input') return '期望 stdout 输出（例如 10）'
+  return '期望返回值（JSON），例如 [0,1] / true / "abc"'
+}
+
+function addTcCase() {
+  tcDialog.cases.push({ kind: 'args', input: '', expected: '', extra: {} })
+}
+
+function openTc(row: AdminQuestion) {
+  tcDialog.questionId = row.id
+  tcDialog.title = (row.stem || '').split('\n')[0].slice(0, 40)
+  tcDialog.entry = deriveEntry(row.starter_code)
+  const list = (row.test_cases || []).map((t: any): TcEdit => {
+    const extra: Record<string, any> = {}
+    if (t.mutate !== undefined) extra.mutate = t.mutate
+    if (t.unordered !== undefined) extra.unordered = t.unordered
+    if (t.entry !== undefined) extra.entry = t.entry
+    if ('args' in t) {
+      return { kind: 'args', input: JSON.stringify(t.args), expected: JSON.stringify(t.expected), extra }
+    }
+    if ('call' in t) {
+      return { kind: 'call', input: String(t.call), expected: JSON.stringify(t.expected), extra }
+    }
+    if (typeof t.input === 'string' && t.input.trim().startsWith('call:')) {
+      return { kind: 'call', input: t.input.trim().slice(5).trim(), expected: JSON.stringify(t.expected), extra }
+    }
+    return { kind: 'input', input: String(t.input ?? ''), expected: String(t.expected ?? ''), extra }
+  })
+  tcDialog.cases = list.length ? list : [{ kind: 'args', input: '', expected: '', extra: {} }]
+  tcDialog.visible = true
+}
+
+async function saveTc() {
+  const cases: Record<string, any>[] = []
+  for (let i = 0; i < tcDialog.cases.length; i++) {
+    const tc = tcDialog.cases[i]
+    if (!tc.input.trim() && !tc.expected.trim()) continue
+    try {
+      if (tc.kind === 'args') {
+        let args: any
+        try {
+          args = JSON.parse(tc.input)
+        } catch {
+          throw new Error('参数数组不是合法 JSON')
+        }
+        if (!Array.isArray(args)) throw new Error('args 必须是数组，例如 [[2,7,11,15], 9]')
+        const expected = JSON.parse(tc.expected)
+        cases.push({ ...tc.extra, args, expected })
+      } else if (tc.kind === 'call') {
+        if (!tc.input.trim()) throw new Error('表达式不能为空')
+        const expected = JSON.parse(tc.expected)
+        cases.push({ ...tc.extra, call: tc.input.trim(), expected })
+      } else {
+        cases.push({ ...tc.extra, input: tc.input, expected: tc.expected })
+      }
+    } catch (e: any) {
+      ElMessage.error(`用例 ${i + 1}：${e.message}`)
+      return
+    }
+  }
+  tcDialog.saving = true
+  try {
+    await updateTestCases(tcDialog.questionId, cases)
+    ElMessage.success(cases.length ? `已保存 ${cases.length} 个测试用例` : '已清空测试用例（题目变为自由练习）')
+    tcDialog.visible = false
+    load()
+  } catch (e: any) {
+    ElMessage.error(e.response?.data?.detail || e.message)
+  } finally {
+    tcDialog.saving = false
+  }
+}
 
 const dialogOptions = computed(() => dialog.optionsText.split('\n').map((s) => s.trim()).filter(Boolean))
 
@@ -202,7 +350,7 @@ function openDialog(row?: AdminQuestion) {
   dialog.answer = row?.answer || ''
   dialog.language = row?.language || 'python'
   dialog.starter_code = row?.starter_code || ''
-  dialog.testCases = row?.test_cases?.length ? row.test_cases.map((t) => ({ ...t })) : [{ input: '', expected: '' }]
+  dialog.testCases = row?.test_cases ? JSON.parse(JSON.stringify(row.test_cases)) : []
   dialog.concept_rubric = row?.concept_rubric || ''
   dialog.explanation = row?.explanation || ''
   dialog.visible = true
@@ -240,8 +388,7 @@ async function save() {
   } else {
     payload.language = dialog.language
     payload.starter_code = dialog.starter_code || null
-    const tcs = dialog.testCases.filter((t) => t.input.trim() !== '' || t.expected.trim() !== '')
-    payload.test_cases = tcs.length ? tcs : null
+    payload.test_cases = dialog.testCases.length ? dialog.testCases : null
   }
 
   dialog.saving = true
@@ -292,12 +439,26 @@ onMounted(async () => {
   display: flex;
   gap: 8px;
 }
-.tc-list {
-  width: 100%;
+.tc-hint {
+  color: #909399;
+  font-size: 13px;
+  line-height: 1.6;
 }
-.tc-row {
+.tc-entry {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #606266;
+}
+.tc-item {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.tc-item-head {
   display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
 }
 </style>

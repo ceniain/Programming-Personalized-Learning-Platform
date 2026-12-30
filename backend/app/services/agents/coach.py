@@ -3,8 +3,7 @@
 from app.services import llm
 from app.services.agents.prompts import COACH_SYSTEM
 from app.services.agents.state import AgentState
-from app.services.rag import embedder, store
-from app.services.rag.store import RAG_SIM_THRESHOLD, cosine_sim_from_distance
+from app.services.rag.retrieve import retrieve_chunks
 
 
 def coach(state: AgentState) -> dict:
@@ -13,21 +12,11 @@ def coach(state: AgentState) -> dict:
     course_id = state.get("course_id")
 
     query = (question or code)[:500]
-    emb = embedder.embed_texts([query])[0]
-    res = store.query(emb, top_k=3, course_id=course_id)
-    docs = (res.get("documents") or [[]])[0]
-    metas = (res.get("metadatas") or [[]])[0]
-    distances = (res.get("distances") or [[]])[0]
-
-    chunks: list[dict] = []
+    chunks, _max_sim = retrieve_chunks(query, course_id, top_k=3)
     ids: list[int] = []
-    for d, m, dist in zip(docs, metas, distances):
-        sim = cosine_sim_from_distance(dist)
-        if sim < RAG_SIM_THRESHOLD:
-            continue
-        chunks.append({"content": d, "source": m.get("source_loc") or "", "chunk_db_id": m.get("chunk_db_id")})
-        if m.get("chunk_db_id") is not None:
-            ids.append(int(m.get("chunk_db_id")))
+    for c in chunks:
+        if c.get("chunk_db_id") is not None:
+            ids.append(int(c["chunk_db_id"]))
 
     if not chunks:
         return {

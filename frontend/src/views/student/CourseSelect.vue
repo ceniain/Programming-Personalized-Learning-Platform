@@ -44,11 +44,13 @@ function toggle(id: number) {
 }
 
 function langLabel(lang: string) {
-  return { python: 'Python', c: 'C 语言', none: '概念为主' }[lang] || lang
+  return (
+    { python: 'Python', python3: 'Python3', c: 'C 语言', cpp: 'C++', java: 'Java', javascript: 'JavaScript', typescript: 'TypeScript', csharp: 'C#', none: '概念为主' }[lang] || lang
+  )
 }
 
 function langType(lang: string) {
-  return { python: 'success', c: 'warning', none: 'info' }[lang] as any
+  return { python: 'success', c: 'warning', cpp: 'warning', java: 'danger', none: 'info' }[lang] as any
 }
 
 async function save() {

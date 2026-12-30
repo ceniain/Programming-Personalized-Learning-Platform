@@ -20,8 +20,12 @@
         <el-card>
           <template #header><b>各方向进度</b></template>
           <div v-for="p in profile?.progress || []" :key="p.course_id" class="progress-item">
-            <div class="progress-label">{{ p.course_name }}</div>
-            <el-progress :percentage="p.total ? Math.round((p.mastered / p.total) * 100) : 0" />
+            <div class="progress-label">
+              {{ p.course_name }}
+              <span class="progress-sub">已学 {{ p.started }}/{{ p.total }} · 已掌握 {{ p.mastered }}</span>
+            </div>
+            <el-progress :percentage="p.avg_mastery ?? 0" :color="colorOf(p.avg_mastery ?? 0)" />
+            <div class="progress-sub">已学知识点平均掌握度 {{ p.avg_mastery ?? 0 }}%（掌握度 ≥90 计为已掌握）</div>
           </div>
           <div v-if="!profile?.progress?.length" class="empty">尚未选择方向</div>
         </el-card>
@@ -133,6 +137,11 @@ onBeforeUnmount(() => {
 .progress-label {
   margin-bottom: 4px;
   font-size: 13px;
+}
+.progress-sub {
+  font-size: 11px;
+  color: #909399;
+  margin-left: 4px;
 }
 .empty {
   color: #bbb;

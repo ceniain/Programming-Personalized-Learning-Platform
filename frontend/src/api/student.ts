@@ -59,11 +59,24 @@ export interface GraphData {
   edges: { from: number; to: number; type: string }[]
 }
 
+export interface ProblemItem {
+  id: number
+  course_id: number
+  kp_id: number | null
+  difficulty: number
+  difficulty_label: string
+  title: string
+  language: string | null
+  has_test_cases: boolean
+  pass_rate: number | null
+  passed_by_me: boolean
+}
+
 export interface ProfileData {
   user: { id: number; email: string; nickname: string | null }
   mastery: Record<string, number>
   streak_days: number
-  progress: { course_id: number; course_name: string; total: number; mastered: number }[]
+  progress: { course_id: number; course_name: string; total: number; mastered: number; learning: number; started: number; avg_mastery: number }[]
   review_today: ReviewItem[]
   review_upcoming: ReviewItem[]
   mistakes: { id: number; language: string; code: string; stderr: string; created_at: string | null }[]
@@ -99,6 +112,35 @@ export async function getGraph(courseId: number): Promise<GraphData> {
   return data
 }
 
+export async function listProblems(courseId?: number): Promise<ProblemItem[]> {
+  const { data } = await http.get('/student/problems', { params: courseId ? { course_id: courseId } : {} })
+  return data
+}
+
+export interface QuestionDetail {
+  id: number
+  course_id: number
+  kp_id: number | null
+  type: string
+  stem: string
+  options_json: string | null
+  difficulty: number
+  language: string | null
+  starter_code: string | null
+  test_cases_json: string | null
+  explanation: string | null
+  has_test_cases: boolean
+  case_count: number
+  judge_mode: 'leetcode' | 'stdin' | 'free'
+  supported_languages?: string[]
+  starter_by_language?: Record<string, string | null>
+}
+
+export async function getQuestionDetail(questionId: number): Promise<QuestionDetail> {
+  const { data } = await http.get(`/student/question/${questionId}`)
+  return data
+}
+
 export async function getExercises(kpId: number): Promise<Question[]> {
   const { data } = await http.get('/student/exercises', { params: { kp_id: kpId } })
   return data
@@ -109,7 +151,7 @@ export async function getKnowledge(kpId: number): Promise<KnowledgeInfo> {
   return data
 }
 
-export async function submitAnswer(payload: { question_id: number; selected?: string; code?: string }) {
+export async function submitAnswer(payload: { question_id: number; selected?: string; code?: string; source?: string; stdin?: string; language?: string }) {
   const { data } = await http.post('/student/answer/submit', payload)
   return data
 }
@@ -119,23 +161,43 @@ export async function getProfile(): Promise<ProfileData> {
   return data
 }
 
-export async function runCode(language: string, code: string) {
-  const { data } = await http.post('/code/run', { language, code })
+export async function runCode(language: string, code: string, stdin?: string) {
+  const { data } = await http.post('/code/run', { language, code, stdin })
+  return data
+}
+
+// AI 分析错误：把代码 + 报错 / 输出 / 未通过用例交给 Coach
+export async function analyzeCode(payload: {
+  language: string
+  code: string
+  stderr?: string
+  stdout?: string
+  question_id?: number | null
+  cases?: any[]
+}): Promise<{ feedback: string; agent_chain?: string[]; sources?: number; guard?: string }> {
+  const { data } = await http.post('/code/analyze', payload)
   return data
 }
 
 // AI 答疑（SSE 流式）：用 fetch 直接消费 text/event-stream
+export interface ChatCitation {
+  chunk_id: number | null
+  source: string
+  content: string
+}
+
 export async function askStream(
   question: string,
   courseId: number | null,
+  history: { q: string; a: string }[],
   onDelta: (text: string) => void,
-  onMeta: (meta: { guard: string; sources: number }) => void,
+  onMeta: (meta: { guard: string; sources: number; citations?: ChatCitation[] }) => void,
 ): Promise<void> {
   const token = localStorage.getItem('token') || ''
   const res = await fetch('/api/v1/chat/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ question, course_id: courseId, code: '' }),
+    body: JSON.stringify({ question, course_id: courseId, code: '', history }),
   })
   if (!res.ok || !res.body) {
     const text = await res.text()
@@ -158,10 +220,33 @@ export async function askStream(
       try {
         const obj = JSON.parse(payload)
         if (obj.type === 'delta') onDelta(obj.text)
-        else if (obj.type === 'meta') onMeta({ guard: obj.guard, sources: obj.sources })
+        else if (obj.type === 'meta') onMeta({ guard: obj.guard, sources: obj.sources, citations: obj.citations || [] })
       } catch {
         // 忽略无法解析的分片
       }
     }
   }
+}
+
+// ---------- 学生留言（对题目有疑问 → 向管理员提问） ----------
+
+export interface StudentMessage {
+  id: number
+  question_id: number | null
+  question_title: string | null
+  content: string
+  admin_reply: string | null
+  status: 'pending' | 'replied'
+  created_at: string | null
+  replied_at: string | null
+}
+
+export async function createMessage(payload: { question_id?: number | null; content: string }) {
+  const { data } = await http.post('/student/messages', payload)
+  return data as StudentMessage
+}
+
+export async function listMyMessages() {
+  const { data } = await http.get('/student/messages')
+  return data as StudentMessage[]
 }

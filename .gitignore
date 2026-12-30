@@ -24,3 +24,4 @@ dist-*
 *.log
 chroma_data/
 uploads/
+.uploads/

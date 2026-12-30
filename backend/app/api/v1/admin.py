@@ -116,8 +116,8 @@ def list_courses(db: Session = Depends(get_db), admin: User = Depends(require_ad
 def create_course(body: CourseBody, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     if not body.name.strip() or not body.code.strip():
         raise HTTPException(400, "名称和编码不能为空")
-    if body.language not in ("python", "c", "none"):
-        raise HTTPException(400, "language 只能是 python / c / none")
+    if body.language not in ("python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp", "none"):
+        raise HTTPException(400, "language 只能是 python / python3 / c / cpp / java / javascript / typescript / csharp / none")
     if db.query(Course).filter(Course.code == body.code.strip()).first():
         raise HTTPException(400, "课程编码已存在")
     course = Course(name=body.name.strip(), code=body.code.strip(), language=body.language, description=body.description)
@@ -138,13 +138,89 @@ def update_course(course_id: int, body: CourseUpdateBody, db: Session = Depends(
     if body.name is not None:
         course.name = body.name
     if body.language is not None:
-        if body.language not in ("python", "c", "none"):
-            raise HTTPException(400, "language 只能是 python / c / none")
+        if body.language not in ("python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp", "none"):
+            raise HTTPException(400, "language 只能是 python / python3 / c / cpp / java / javascript / typescript / csharp / none")
         course.language = body.language
     if body.description is not None:
         course.description = body.description
     db.commit()
     return {"ok": True}
+
+
+CORE_COURSE_CODES = ("python", "c", "ds", "net")
+
+
+def _delete_course_cascade(db: Session, course: Course) -> None:
+    """级联清理课程下的知识点 / 题目 / 作答记录 / 留言关联 / 路径模板 / 学习路径 / KB 文档（不提交事务）。"""
+    from app.models.answer import AnswerRecord
+    from app.models.message import Message
+    from app.models.profile import LearningPath, PathNode
+
+    course_id = course.id
+    q_ids = [x.id for x in db.query(Question).filter(Question.course_id == course_id).all()]
+    if q_ids:
+        db.query(AnswerRecord).filter(AnswerRecord.question_id.in_(q_ids)).delete(synchronize_session=False)
+        db.query(Message).filter(Message.question_id.in_(q_ids)).update({Message.question_id: None}, synchronize_session=False)
+    db.query(AnswerRecord).filter(AnswerRecord.course_id == course_id).delete(synchronize_session=False)
+
+    kp_ids = [k.id for k in db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()]
+    if kp_ids:
+        db.query(KnowledgeRelation).filter(
+            KnowledgeRelation.from_kp_id.in_(kp_ids) | KnowledgeRelation.to_kp_id.in_(kp_ids)
+        ).delete(synchronize_session=False)
+        db.query(Question).filter(Question.kp_id.in_(kp_ids)).delete(synchronize_session=False)
+        db.query(KnowledgePoint).filter(KnowledgePoint.id.in_(kp_ids)).delete(synchronize_session=False)
+    db.query(Question).filter(Question.course_id == course_id).delete(synchronize_session=False)
+    doc_ids = [d.id for d in db.query(KbDocument).filter(KbDocument.course_id == course_id).all()]
+    if doc_ids:
+        db.query(KbChunk).filter(KbChunk.doc_id.in_(doc_ids)).delete(synchronize_session=False)
+        db.query(KbDocument).filter(KbDocument.id.in_(doc_ids)).delete(synchronize_session=False)
+    path_ids = [p.id for p in db.query(LearningPath).filter(LearningPath.course_id == course_id).all()]
+    if path_ids:
+        db.query(PathNode).filter(PathNode.path_id.in_(path_ids)).delete(synchronize_session=False)
+        db.query(LearningPath).filter(LearningPath.id.in_(path_ids)).delete(synchronize_session=False)
+    db.query(PathTemplate).filter(PathTemplate.course_id == course_id).delete(synchronize_session=False)
+    db.delete(course)
+
+
+@router.delete("/courses/{course_id}")
+def delete_course(course_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """删除课程（级联清理 kp / 题目 / 路径模板 / 学习路径 / KB 文档）。"""
+    course = db.get(Course, course_id)
+    if course is None:
+        raise HTTPException(404, "课程不存在")
+    # 不允许删除 4 门核心课程
+    if course.code in CORE_COURSE_CODES:
+        raise HTTPException(400, "系统核心课程不可删除")
+    _delete_course_cascade(db, course)
+    db.commit()
+    return {"ok": True}
+
+
+class BatchDeleteBody(BaseModel):
+    ids: list[int] = []
+
+
+@router.post("/courses/batch-delete")
+def batch_delete_courses(body: BatchDeleteBody, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """批量删除课程：核心课程与不存在的课程自动跳过，返回删除与跳过明细。"""
+    if not body.ids:
+        raise HTTPException(400, "请选择要删除的课程")
+    deleted: list[dict] = []
+    skipped: list[dict] = []
+    for cid in dict.fromkeys(body.ids):
+        course = db.get(Course, cid)
+        if course is None:
+            skipped.append({"id": cid, "name": None, "reason": "课程不存在"})
+            continue
+        if course.code in CORE_COURSE_CODES:
+            skipped.append({"id": cid, "name": course.name, "reason": "系统核心课程不可删除"})
+            continue
+        name = course.name
+        _delete_course_cascade(db, course)
+        deleted.append({"id": cid, "name": name})
+    db.commit()
+    return {"deleted": deleted, "skipped": skipped}
 
 
 # ==================== 知识点与知识图谱边 ====================
@@ -368,6 +444,8 @@ def create_question(body: QuestionBody, db: Session = Depends(get_db), admin: Us
         raise HTTPException(400, "知识点不存在")
     if not body.stem.strip():
         raise HTTPException(400, "题干不能为空")
+    if body.type == "code" and body.test_cases:
+        _validate_test_cases(body.test_cases)
 
     q = Question(
         course_id=body.course_id,
@@ -396,6 +474,8 @@ def update_question(question_id: int, body: QuestionBody, db: Session = Depends(
         raise HTTPException(404, "题目不存在")
     if body.type not in ("quiz", "concept", "code"):
         raise HTTPException(400, "type 只能是 quiz / concept / code")
+    if body.type == "code" and body.test_cases:
+        _validate_test_cases(body.test_cases)
     q.course_id = body.course_id
     q.kp_id = body.kp_id
     q.type = body.type
@@ -408,6 +488,45 @@ def update_question(question_id: int, body: QuestionBody, db: Session = Depends(
     q.test_cases_json = json.dumps(body.test_cases, ensure_ascii=False) if body.test_cases else None
     q.concept_rubric = body.concept_rubric
     q.explanation = body.explanation
+    db.commit()
+    return _question_out(q)
+
+
+class TestCasesBody(BaseModel):
+    test_cases: list[dict] = []
+
+
+def _validate_test_cases(cases: list[dict]) -> None:
+    """校验测试用例格式：args / call（LeetCode 正式判分）或 input（输入输出调试）。"""
+    for i, c in enumerate(cases, 1):
+        if not isinstance(c, dict):
+            raise HTTPException(400, f"第 {i} 个用例格式错误：应为 JSON 对象")
+        if "args" in c:
+            if "expected" not in c:
+                raise HTTPException(400, f"第 {i} 个用例缺少 expected")
+            if not isinstance(c["args"], list):
+                raise HTTPException(400, f"第 {i} 个用例的 args 必须是数组，例如 [[2,7,11,15], 9]")
+        elif "call" in c or (isinstance(c.get("input"), str) and c["input"].strip().startswith("call:")):
+            if "expected" not in c:
+                raise HTTPException(400, f"第 {i} 个用例缺少 expected")
+            expr = c.get("call") or str(c.get("input", ""))[5:].strip()
+            if not expr:
+                raise HTTPException(400, f"第 {i} 个用例的 call 表达式为空")
+        else:
+            if "input" not in c or "expected" not in c:
+                raise HTTPException(400, f"第 {i} 个用例需包含 input 与 expected（或改用 args / call 模式）")
+
+
+@router.put("/questions/{question_id}/test-cases")
+def update_question_test_cases(question_id: int, body: TestCasesBody, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """管理员为编程题手动维护测试用例（正式判分用例 / 输入输出调试用例）。"""
+    q = db.get(Question, question_id)
+    if q is None:
+        raise HTTPException(404, "题目不存在")
+    if q.type != "code":
+        raise HTTPException(400, "只有编程题支持配置测试用例")
+    _validate_test_cases(body.test_cases)
+    q.test_cases_json = json.dumps(body.test_cases, ensure_ascii=False) if body.test_cases else None
     db.commit()
     return _question_out(q)
 
@@ -480,4 +599,63 @@ def stats_overview(db: Session = Depends(get_db), admin: User = Depends(require_
         "daily": daily,
         "per_course": per_course,
         "guard_stats": guard_stats,
+    }
+
+
+# ==================== 学生留言（管理员回复） ====================
+
+@router.get("/messages")
+def list_messages(status: str | None = None, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """查看学生留言列表（可按 pending / replied 过滤）。"""
+    from app.models.message import Message
+
+    q = db.query(Message)
+    if status:
+        q = q.filter(Message.status == status)
+    ms = q.order_by(Message.id.desc()).limit(200).all()
+    out = []
+    for m in ms:
+        student = db.get(User, m.student_id)
+        question = db.get(Question, m.question_id) if m.question_id else None
+        out.append(
+            {
+                "id": m.id,
+                "student_id": m.student_id,
+                "student_email": student.email if student else None,
+                "question_id": m.question_id,
+                "question_title": (question.stem or "").split("\n")[0][:60] if question else None,
+                "content": m.content,
+                "admin_reply": m.admin_reply,
+                "status": m.status,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+                "replied_at": m.replied_at.isoformat() if m.replied_at else None,
+            }
+        )
+    return out
+
+
+class MessageReplyBody(BaseModel):
+    reply: str
+
+
+@router.post("/messages/{message_id}/reply")
+def reply_message(message_id: int, body: MessageReplyBody, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """管理员回复学生留言。"""
+    from app.models.message import Message
+
+    m = db.get(Message, message_id)
+    if m is None:
+        raise HTTPException(404, "留言不存在")
+    reply = body.reply.strip()
+    if not reply:
+        raise HTTPException(400, "回复内容不能为空")
+    m.admin_reply = reply[:2000]
+    m.status = "replied"
+    m.replied_at = datetime.now()
+    db.commit()
+    return {
+        "id": m.id,
+        "status": m.status,
+        "admin_reply": m.admin_reply,
+        "replied_at": m.replied_at.isoformat() if m.replied_at else None,
     }

@@ -104,7 +104,12 @@ def _seed_code(course_id, kp_id):
     from app.models.question import Question
 
     db = SessionLocal()
-    existing = db.query(Question).filter(Question.kp_id == kp_id, Question.type == "code").count()
+    # 检查是否已有"两倍"echo 题（测试专用），避免与 Hot100 题混淆
+    existing = db.query(Question).filter(
+        Question.kp_id == kp_id,
+        Question.type == "code",
+        Question.stem.like("%两倍%"),
+    ).count()
     if existing == 0:
         db.add(
             Question(
@@ -128,7 +133,14 @@ def _get_question(kp_id, qtype):
     from app.models.question import Question
 
     db = SessionLocal()
-    q = db.query(Question).filter(Question.kp_id == kp_id, Question.type == qtype).first()
+    # 优先找 stem 含"两倍"的简单 echo 题（_seed_code 生成的），避免拿到 Hot100 题
+    q = (
+        db.query(Question)
+        .filter(Question.kp_id == kp_id, Question.type == qtype, Question.stem.like("%两倍%"))
+        .first()
+    )
+    if q is None:
+        q = db.query(Question).filter(Question.kp_id == kp_id, Question.type == qtype).first()
     db.close()
     return q
 
@@ -272,6 +284,11 @@ def test_profile_me():
     assert "progress" in data
     assert len(data["progress"]) >= 1
     assert data["progress"][0]["course_name"]
+    # 进度包含平均掌握度与学习状态统计；当天有作答行为 → 连续学习天数至少 1
+    p0 = data["progress"][0]
+    assert "avg_mastery" in p0 and "learning" in p0 and "mastered" in p0
+    assert 0 <= p0["avg_mastery"] <= 100
+    assert data["streak_days"] >= 1
 
 
 # ---------- 作答后 SM-2 安排复习 + 知识点详情 ----------
@@ -325,3 +342,85 @@ def test_answer_submit_schedules_sm2_review():
     assert "review_today" in data and "review_upcoming" in data
     assert len(data["review_upcoming"]) >= 1
     assert data["review_upcoming"][0]["kp_name"]
+
+
+# ---------- 编程题判分模式：LeetCode 正式判分 / 自由练习 / 通过率 ----------
+
+def test_code_judge_modes_and_problem_list():
+    from app.db.session import SessionLocal
+    from app.models.answer import AnswerRecord
+    from app.models.question import Question
+    from app.models.user import User
+
+    course_id = _course_id("python")
+    kps = _ensure_kps(course_id)
+    kp_id = kps[0][0]
+    email = "stage5_judge_student@example.com"
+    token = _student_token(email)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    db = SessionLocal()
+    q1 = db.query(Question).filter(Question.course_id == course_id, Question.type == "code", Question.stem == "【简单】判分测试两数之和").first()
+    if q1 is None:
+        q1 = Question(
+            course_id=course_id, kp_id=kp_id, type="code", stem="【简单】判分测试两数之和", language="python",
+            starter_code="class Solution:\n    def twoSum(self, nums, target):\n        pass\n",
+            test_cases_json=json.dumps([{"args": [[2, 7, 11, 15], 9], "expected": [0, 1]}]), difficulty=1,
+        )
+        db.add(q1)
+    q2 = db.query(Question).filter(Question.course_id == course_id, Question.type == "code", Question.stem == "【简单】自由练习测试").first()
+    if q2 is None:
+        q2 = Question(
+            course_id=course_id, kp_id=kp_id, type="code", stem="【简单】自由练习测试", language="python",
+            starter_code="print(1)\n", test_cases_json=None, difficulty=1,
+        )
+        db.add(q2)
+    db.commit()
+    db.refresh(q1)
+    db.refresh(q2)
+    q1_id, q2_id = q1.id, q2.id
+    # 清掉该测试学生之前的作答记录，保证通过率断言稳定
+    user = db.query(User).filter(User.email == email).first()
+    if user:
+        db.query(AnswerRecord).filter(AnswerRecord.user_id == user.id, AnswerRecord.question_id.in_([q1_id, q2_id])).delete(synchronize_session=False)
+        db.commit()
+    db.close()
+
+    # 题目详情：判分模式 + 不泄露参考答案
+    r = client.get(f"/api/v1/student/question/{q1_id}", headers=headers)
+    assert r.status_code == 200, r.text
+    d1 = r.json()
+    assert d1["judge_mode"] == "leetcode" and d1["has_test_cases"] is True
+    assert "answer" not in d1
+    r = client.get(f"/api/v1/student/question/{q2_id}", headers=headers)
+    assert r.json()["judge_mode"] == "free"
+
+    # 正确实现 → passed True
+    code = "class Solution:\n    def twoSum(self, nums, target):\n        seen = {}\n        for i, x in enumerate(nums):\n            if target - x in seen:\n                return [seen[target - x], i]\n            seen[x] = i\n"
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": q1_id, "code": code, "source": "ide"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["passed"] is True and d["mode"] == "judge" and d["passed_count"] == 1 and d["total"] == 1
+
+    # 错误实现 → passed False
+    r = client.post(
+        "/api/v1/student/answer/submit",
+        headers=headers,
+        json={"question_id": q1_id, "code": "class Solution:\n    def twoSum(self, nums, target):\n        return [0, 0]\n"},
+    )
+    assert r.json()["passed"] is False
+
+    # 自由练习（无测试用例）→ passed None，不判错
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": q2_id, "code": "print(1)"})
+    assert r.status_code == 200, r.text
+    assert r.json()["passed"] is None and r.json()["mode"] == "free"
+
+    # 题单：has_test_cases 与通过率（按用户维度：答对过即 100%，重复提交不拉低；自由练习不计入通过率）
+    r = client.get("/api/v1/student/problems", headers=headers)
+    items = {it["id"]: it for it in r.json()}
+    assert items[q1_id]["has_test_cases"] is True
+    assert items[q1_id]["pass_rate"] == 100.0
+    assert items[q1_id]["passed_by_me"] is True
+    assert items[q2_id]["has_test_cases"] is False
+    assert items[q2_id]["pass_rate"] is None
+    assert items[q2_id]["passed_by_me"] is False

@@ -2,6 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
@@ -78,6 +79,28 @@ def remove_document(doc_id: int, db: Session = Depends(get_db), admin: User = De
         raise HTTPException(404, "文档不存在")
     delete_document(db, doc)
     return {"ok": True}
+
+
+class BatchDeleteBody(BaseModel):
+    ids: list[int] = []
+
+
+@router.post("/documents/batch-delete")
+def batch_remove_documents(body: BatchDeleteBody, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """批量删除知识库文档：逐篇清理 Chroma 向量、切片与文档记录，返回删除与跳过明细。"""
+    if not body.ids:
+        raise HTTPException(400, "请选择要删除的文档")
+    deleted: list[dict] = []
+    skipped: list[dict] = []
+    for did in dict.fromkeys(body.ids):
+        doc = db.get(KbDocument, did)
+        if doc is None:
+            skipped.append({"id": did, "title": None, "reason": "文档不存在"})
+            continue
+        title = doc.title
+        delete_document(db, doc)
+        deleted.append({"id": did, "title": title})
+    return {"deleted": deleted, "skipped": skipped}
 
 
 @router.get("/chunks")

@@ -9,6 +9,7 @@
         <el-menu-item index="/admin/kb">知识库管理</el-menu-item>
         <el-menu-item index="/admin/graph">知识图谱</el-menu-item>
         <el-menu-item index="/admin/questions">题库管理</el-menu-item>
+        <el-menu-item index="/admin/messages">学生留言</el-menu-item>
         <el-menu-item index="/admin/template">路径模板</el-menu-item>
       </el-menu>
     </el-aside>

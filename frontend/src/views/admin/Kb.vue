@@ -27,8 +27,16 @@
     </el-card>
 
     <el-card class="mb">
-      <template #header><b>文档列表</b></template>
-      <el-table :data="docs" v-loading="loading" style="width: 100%">
+      <template #header>
+        <div class="card-head">
+          <b>文档列表</b>
+          <el-button type="danger" plain :disabled="!selectedIds.length" :loading="batchDeleting" @click="onBatchDelete">
+            批量删除{{ selectedIds.length ? `（${selectedIds.length}）` : '' }}
+          </el-button>
+        </div>
+      </template>
+      <el-table :data="docs" v-loading="loading" style="width: 100%" @selection-change="onSelectionChange">
+        <el-table-column type="selection" width="48" />
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="title" label="标题" />
         <el-table-column label="课程" width="150">
@@ -90,6 +98,7 @@ import {
   listDocs,
   uploadDoc,
   deleteDoc,
+  batchDeleteDocs,
   listChunks,
   testRetrieval,
   type AdminCourse,
@@ -99,6 +108,8 @@ import {
 const courses = ref<AdminCourse[]>([])
 const docs = ref<AdminDoc[]>([])
 const loading = ref(false)
+const selectedIds = ref<number[]>([])
+const batchDeleting = ref(false)
 
 const upload = reactive({ courseId: undefined as number | undefined, title: '', chapter: '', file: null as File | null })
 const uploading = ref(false)
@@ -130,10 +141,15 @@ function onFileChange(e: Event) {
   upload.file = input.files?.[0] || null
 }
 
+function onSelectionChange(rows: AdminDoc[]) {
+  selectedIds.value = rows.map((r) => r.id)
+}
+
 async function loadDocs() {
   loading.value = true
   try {
     docs.value = await listDocs()
+    selectedIds.value = []
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -173,6 +189,32 @@ async function onDelete(row: AdminDoc) {
   }
 }
 
+async function onBatchDelete() {
+  const targets = docs.value.filter((d) => selectedIds.value.includes(d.id))
+  if (!targets.length) return
+  const names = targets.map((d) => `《${d.title}》`).join('、')
+  try {
+    await ElMessageBox.confirm(
+      `确定批量删除以下 ${targets.length} 篇文档及其全部切片与向量：${names}？`,
+      '批量删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  batchDeleting.value = true
+  try {
+    const res = await batchDeleteDocs(selectedIds.value)
+    if (res.deleted.length) ElMessage.success(`已删除 ${res.deleted.length} 篇文档`)
+    if (res.skipped.length) ElMessage.warning(`跳过 ${res.skipped.length} 篇：${res.skipped.map((s) => s.reason).join('、')}`)
+    loadDocs()
+  } catch (e: any) {
+    ElMessage.error(e.response?.data?.detail || e.message)
+  } finally {
+    batchDeleting.value = false
+  }
+}
+
 async function openChunks(row: AdminDoc) {
   drawer.title = row.title
   drawer.chunks = await listChunks(row.id)
@@ -205,6 +247,11 @@ onMounted(async () => {
 <style scoped>
 .page-title {
   margin-top: 0;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .mb {
   margin-bottom: 16px;

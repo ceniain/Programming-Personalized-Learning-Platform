@@ -48,7 +48,7 @@
 
       <!-- 代码题 -->
       <div v-else-if="q.type === 'code'">
-        <div class="code-hint">编程语言：{{ q.language === 'c' ? 'C 语言' : 'Python' }}（提交后将在沙箱中编译/运行并比对测试用例）</div>
+        <div class="code-hint">编程语言：{{ { python: 'Python', python3: 'Python3', c: 'C 语言', cpp: 'C++', java: 'Java', javascript: 'JavaScript', typescript: 'TypeScript', csharp: 'C#' }[q.language || ''] || 'Python' }}（提交后将在沙箱中编译/运行并比对测试用例）</div>
         <el-input v-model="codes[q.id]" type="textarea" :rows="10" class="code-input" placeholder="在此编写代码" />
       </div>
 
@@ -56,10 +56,11 @@
         <el-button type="primary" size="small" :loading="submitting[q.id]" @click="submit(q)">提交</el-button>
       </div>
 
-      <el-alert v-if="results[q.id]" :type="results[q.id].passed ? 'success' : 'error'" :closable="false" class="result">
+      <el-alert v-if="results[q.id]" :type="resultType(results[q.id])" :closable="false" class="result">
         <template #title>
-          {{ results[q.id].passed ? '回答正确' : '回答有误' }}（当前掌握度：{{ results[q.id].mastery ?? '-' }}）
+          {{ resultTitle(results[q.id]) }}（当前掌握度：{{ results[q.id].mastery ?? '-' }}）
         </template>
+        <div v-if="results[q.id].stderr" class="explain">错误输出：{{ results[q.id].stderr }}</div>
         <div v-if="results[q.id].explanation" class="explain">解析：{{ results[q.id].explanation }}</div>
         <div v-if="results[q.id].feedback" class="explain">提示：{{ results[q.id].feedback }}</div>
         <div v-if="results[q.id].review" class="explain">
@@ -98,6 +99,19 @@ function typeLabel(t: string) {
 
 function typeTag(t: string) {
   return { quiz: 'info', concept: 'warning', code: 'success' }[t] as any
+}
+
+// 自由练习（无测试用例，passed=null）不判对错
+function resultType(r: any) {
+  if (r.passed === null || r.passed === undefined) return r.stderr ? 'warning' : 'info'
+  return r.passed ? 'success' : 'error'
+}
+
+function resultTitle(r: any) {
+  if (r.passed === null || r.passed === undefined) {
+    return r.stderr ? '自由练习：代码运行出错' : '自由练习：代码运行完成（暂无测试用例，不判对错）'
+  }
+  return r.passed ? '回答正确' : '回答有误'
 }
 
 onMounted(async () => {

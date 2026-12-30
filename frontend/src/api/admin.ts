@@ -53,6 +53,21 @@ export async function updateCourse(id: number, payload: { name?: string; languag
   return data
 }
 
+export async function deleteCourse(id: number) {
+  const { data } = await http.delete(`/admin/courses/${id}`)
+  return data
+}
+
+export interface BatchDeleteResult {
+  deleted: { id: number; name: string }[]
+  skipped: { id: number; name: string | null; reason: string }[]
+}
+
+export async function batchDeleteCourses(ids: number[]): Promise<BatchDeleteResult> {
+  const { data } = await http.post('/admin/courses/batch-delete', { ids })
+  return data
+}
+
 // ==================== 知识点与图谱边 ====================
 
 export interface AdminKp {
@@ -174,6 +189,11 @@ export async function updateQuestion(id: number, payload: QuestionPayload) {
   return data
 }
 
+export async function updateTestCases(id: number, testCases: Record<string, any>[]) {
+  const { data } = await http.put(`/admin/questions/${id}/test-cases`, { test_cases: testCases })
+  return data
+}
+
 export async function deleteQuestion(id: number) {
   const { data } = await http.delete(`/admin/questions/${id}`)
   return data
@@ -211,6 +231,16 @@ export async function deleteDoc(id: number) {
   return data
 }
 
+export interface BatchDeleteDocResult {
+  deleted: { id: number; title: string }[]
+  skipped: { id: number; title: string | null; reason: string }[]
+}
+
+export async function batchDeleteDocs(ids: number[]): Promise<BatchDeleteDocResult> {
+  const { data } = await http.post('/admin/kb/documents/batch-delete', { ids })
+  return data
+}
+
 export async function listChunks(docId: number): Promise<{ id: number; index: number; content: string; source_loc: string | null }[]> {
   const { data } = await http.get('/admin/kb/chunks', { params: { doc_id: docId } })
   return data
@@ -239,5 +269,32 @@ export interface StatsOverview {
 
 export async function getStatsOverview(): Promise<StatsOverview> {
   const { data } = await http.get('/admin/stats/overview')
+  return data
+}
+
+// ==================== 学生留言 ====================
+
+export interface AdminMessage {
+  id: number
+  student_id: number
+  student_email: string | null
+  question_id: number | null
+  question_title: string | null
+  content: string
+  admin_reply: string | null
+  status: 'pending' | 'replied'
+  created_at: string | null
+  replied_at: string | null
+}
+
+export async function listMessages(status?: string): Promise<AdminMessage[]> {
+  const params: Record<string, any> = {}
+  if (status) params.status = status
+  const { data } = await http.get('/admin/messages', { params })
+  return data
+}
+
+export async function replyMessage(id: number, reply: string) {
+  const { data } = await http.post(`/admin/messages/${id}/reply`, { reply })
   return data
 }

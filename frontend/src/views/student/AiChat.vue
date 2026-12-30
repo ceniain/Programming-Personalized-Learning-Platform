@@ -13,6 +13,16 @@
       <div v-if="m.meta" class="meta">
         <el-tag size="small" type="success" effect="plain" style="margin-right: 6px">个性化</el-tag>
         Guardian：{{ m.meta.guard }} · 引用 {{ m.meta.sources }} 条
+        <div v-if="m.meta.citations && m.meta.citations.length" class="citations">
+          <details>
+            <summary>查看参考片段（{{ m.meta.citations.length }}）</summary>
+            <div v-for="(c, ci) in m.meta.citations" :key="ci" class="citation">
+              <div class="cite-src">[{{ ci + 1 }}] {{ c.source || '课程资料' }}</div>
+              <div class="cite-content">{{ c.content }}</div>
+            </div>
+          </details>
+        </div>
+        <div v-else class="cite-empty">未检索到课程资料片段</div>
       </div>
       </div>
       <div v-if="streaming" class="msg assistant"><div class="bubble">思考中...</div></div>
@@ -34,7 +44,17 @@ import { listCourses, askStream, type Course } from '../../api/student'
 const route = useRoute()
 const courses = ref<Course[]>([])
 const courseId = ref<number | null>(null)
-const messages = ref<{ role: string; content: string; meta?: any }[]>([])
+interface Citation {
+  chunk_id: number | null
+  source: string
+  content: string
+}
+interface ChatMeta {
+  guard: string
+  sources: number
+  citations?: Citation[]
+}
+const messages = ref<{ role: string; content: string; meta?: ChatMeta }[]>([])
 const input = ref('')
 const streaming = ref(false)
 const msgRef = ref<HTMLDivElement>()
@@ -57,20 +77,32 @@ async function send() {
   const q = input.value.trim()
   if (!q || streaming.value) return
   input.value = ''
+  // 短期会话记忆：取最近 4 轮问答传给后端（仅当前学生本次会话）
+  const history: { q: string; a: string }[] = []
+  for (let i = 0; i < messages.value.length - 1; i++) {
+    const cur = messages.value[i]
+    const nxt = messages.value[i + 1]
+    if (cur.role === 'user' && nxt.role === 'assistant' && nxt.content) {
+      history.push({ q: cur.content, a: nxt.content })
+    }
+  }
+  const recentHistory = history.slice(-4)
   messages.value.push({ role: 'user', content: q })
-  const assistant: { role: string; content: string; meta?: { guard: string; sources: number } } = { role: 'assistant', content: '' }
+  const assistant: { role: string; content: string; meta?: ChatMeta } = { role: 'assistant', content: '' }
   messages.value.push(assistant)
   streaming.value = true
   try {
     await askStream(
       q,
       courseId.value,
+      recentHistory,
       (text) => {
         assistant.content += text
         scrollBottom()
       },
       (meta) => {
         assistant.meta = meta
+        scrollBottom()
       },
     )
   } catch (e: any) {
@@ -133,6 +165,38 @@ async function send() {
   font-size: 12px;
   color: #999;
   margin-top: 4px;
+  max-width: 70%;
+}
+.citations {
+  margin-top: 6px;
+}
+.citations summary {
+  cursor: pointer;
+  color: #409eff;
+  user-select: none;
+}
+.citation {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: #fafafa;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+}
+.cite-src {
+  font-size: 12px;
+  color: #606266;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.cite-content {
+  font-size: 12px;
+  color: #555;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.cite-empty {
+  margin-top: 4px;
+  color: #bbb;
 }
 .input-row {
   display: flex;

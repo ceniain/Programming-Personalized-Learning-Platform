@@ -1,7 +1,10 @@
 <template>
   <div>
     <div class="head">
-      <h2 class="page-title">知识图谱</h2>
+      <div>
+        <h2 class="page-title">知识图谱</h2>
+        <div class="sub">节点颜色表示掌握度（绿色 ≥90 / 橙色 30~89 / 灰色 &lt;30），大小与掌握度正相关；<b>点击任意节点即可进入该知识点的学习界面</b>。</div>
+      </div>
       <el-button @click="$router.push(`/student/path/${courseId}`)">查看学习路径</el-button>
     </div>
     <div ref="chartRef" class="chart" />
@@ -11,10 +14,11 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as echarts from 'echarts'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getGraph } from '../../api/student'
 
 const route = useRoute()
+const router = useRouter()
 const courseId = Number(route.params.courseId)
 const chartRef = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
@@ -23,11 +27,20 @@ function sizeOf(m: number) {
   return 20 + m
 }
 
+function openKp(kpId: number, name: string) {
+  router.push({ path: `/student/learn/${kpId}`, query: { kp_id: String(kpId), name } })
+}
+
 onMounted(async () => {
   const graph = await getGraph(courseId)
   chart = echarts.init(chartRef.value!)
   chart.setOption({
-    tooltip: { formatter: (p: any) => (p.dataType === 'node' ? `${p.data.name}<br/>掌握度：${p.data.value}` : p.data.source + ' → ' + p.data.target) },
+    tooltip: {
+      formatter: (p: any) =>
+        p.dataType === 'node'
+          ? `${p.data.name}<br/>掌握度：${p.data.value}<br/><span style="color:#409eff">点击进入学习 →</span>`
+          : p.data.source + ' → ' + p.data.target,
+    },
     series: [
       {
         type: 'graph',
@@ -47,6 +60,21 @@ onMounted(async () => {
       },
     ],
   })
+
+  // 点击节点 → 跳转到该知识点的学习界面
+  chart.on('click', (params: any) => {
+    if (params.dataType === 'node' && params.data?.id) {
+      openKp(Number(params.data.id), String(params.data.name || ''))
+    }
+  })
+  // 悬停节点时鼠标变为手型，提示可点击
+  chart.on('mouseover', (params: any) => {
+    if (params.dataType === 'node') chart?.getZr().setCursorStyle('pointer')
+  })
+  chart.on('mouseout', () => {
+    chart?.getZr().setCursorStyle('default')
+  })
+
   window.addEventListener('resize', onResize)
 })
 
@@ -63,11 +91,18 @@ onBeforeUnmount(() => {
 <style scoped>
 .page-title {
   margin-top: 0;
+  margin-bottom: 4px;
+}
+.sub {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 8px;
 }
 .head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 12px;
 }
 .chart {
   height: 70vh;

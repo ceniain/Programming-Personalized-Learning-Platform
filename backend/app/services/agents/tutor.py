@@ -5,33 +5,19 @@ from app.models.course import KnowledgePoint
 from app.services import llm
 from app.services.agents.prompts import TUTOR_SYSTEM
 from app.services.agents.state import AgentState
-from app.services.rag import embedder, store
-from app.services.rag.store import RAG_SIM_THRESHOLD, cosine_sim_from_distance
+from app.services.rag.retrieve import retrieve_chunks
 
 WEAK_TOP_N = 3
 
 
-def _retrieve(query: str, course_id: int | None, top_k: int = 5) -> tuple[list[dict], list[int], float]:
-    """检索 + 阈值过滤。返回 (命中切片列表, chunk_db_id 列表, 最高相似度)。
-    最高相似度 < RAG_SIM_THRESHOLD 时返回空切片列表。"""
-    emb = embedder.embed_texts([query[:500]])[0]
-    res = store.query(emb, top_k=top_k, course_id=course_id)
-    docs = (res.get("documents") or [[]])[0]
-    metas = (res.get("metadatas") or [[]])[0]
-    distances = (res.get("distances") or [[]])[0]
-
-    chunks: list[dict] = []
+def _retrieve(query: str, course_id: int | None, top_k: int = 3) -> tuple[list[dict], list[int], float]:
+    """混合检索（Top-8 向量候选 + 关键词覆盖加权重排 + 阈值过滤）。
+    返回 (命中切片列表, chunk_db_id 列表, 候选最高相似度)；低于阈值时切片列表为空。"""
+    chunks, max_sim = retrieve_chunks(query, course_id, top_k=top_k)
     ids: list[int] = []
-    max_sim = 0.0
-    for d, m, dist in zip(docs, metas, distances):
-        sim = cosine_sim_from_distance(dist)
-        if sim > max_sim:
-            max_sim = sim
-        if sim < RAG_SIM_THRESHOLD:
-            continue
-        chunks.append({"content": d, "source": m.get("source_loc") or "", "chunk_db_id": m.get("chunk_db_id")})
-        if m.get("chunk_db_id") is not None:
-            ids.append(int(m.get("chunk_db_id")))
+    for c in chunks:
+        if c.get("chunk_db_id") is not None:
+            ids.append(int(c["chunk_db_id"]))
     return chunks, ids, max_sim
 
 
@@ -73,8 +59,12 @@ def tutor(state: AgentState) -> dict:
             "retrieved_chunks": [],
             "retrieved_ids": [],
             "draft_answer": (
-                "未检索到课程资料片段。你的问题可能超出了本课程范围，"
-                "请尝试换个问法，或联系管理员补充相关资料。"
+                "课程资料中未检索到与你的问题直接相关的片段。可能原因：\n"
+                "①该问题超出本课程范围（例如问其他课程的概念）；\n"
+                "②属于课堂未覆盖的深入讨论；\n"
+                "③问法过于宽泛，关键词不够明确。\n\n"
+                "建议：换个更具体的问法（例如加上课程名或知识点名，如「Python 列表的 pop 方法」），"
+                "或前往「知识图谱」页查阅对应章节的讲解。"
             ),
         }
 
@@ -82,9 +72,18 @@ def tutor(state: AgentState) -> dict:
     reason = state.get("guard_reason")
     extra = f"\n\n（上一次回答被风控拒绝，原因：{reason}，请修正后重新回答。）" if reason else ""
     profile_hint = _build_profile_hint(mastery, course_id)
+    # 短期记忆（会话）：最近 4 轮问答摘要，仅当前学生本人
+    history = state.get("history") or []
+    hist_lines = []
+    for h in history[-4:]:
+        q_txt = str(h.get("q", ""))[:200]
+        a_txt = str(h.get("a", ""))[:200]
+        if q_txt:
+            hist_lines.append(f"学生：{q_txt}\n助手：{a_txt}")
+    hist_block = ("\n\n【最近对话】\n" + "\n".join(hist_lines)) if hist_lines else ""
     messages = [
         {"role": "system", "content": TUTOR_SYSTEM},
-        {"role": "user", "content": f"课程知识片段：\n{kb_text}\n\n学生问题：{question}{profile_hint}{extra}"},
+        {"role": "user", "content": f"课程知识片段：\n{kb_text}{hist_block}\n\n学生问题：{question}{profile_hint}{extra}"},
     ]
     try:
         answer = llm.chat(messages)

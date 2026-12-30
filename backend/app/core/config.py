@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # 沙箱（阶段四起用）
     SANDBOX_TIMEOUT: int = 10
     GCC_PATH: str = "gcc"  # C 编译器路径，默认从 PATH 查找，可配置绝对路径
+    GPP_PATH: str = ""  # C++ 编译器路径，留空时自动取 GCC_PATH 同目录下的 g++.exe
 
 
 settings = Settings()

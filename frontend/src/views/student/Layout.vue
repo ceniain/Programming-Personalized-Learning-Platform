@@ -8,6 +8,7 @@
         <el-menu-item index="/student/courses">选择方向</el-menu-item>
         <el-menu-item index="/student/chat">AI 答疑</el-menu-item>
         <el-menu-item index="/student/code">在线 IDE</el-menu-item>
+        <el-menu-item index="/student/problems">编程题单</el-menu-item>
         <el-menu-item index="/student/profile">学情画像</el-menu-item>
       </el-menu>
     </el-aside>

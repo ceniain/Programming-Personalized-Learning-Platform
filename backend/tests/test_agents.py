@@ -95,3 +95,22 @@ def test_chat_ask_stream():
 
     assert "data:" in body
     assert "meta" in body
+    # 回答溯源：meta 事件下发 citations 列表
+    assert "citations" in body
+
+
+# ---------- 单元测试：混合检索（向量 + 关键词覆盖加权重排） ----------
+
+def test_hybrid_rank_candidates():
+    from app.services.rag.retrieve import keyword_coverage, rank_candidates
+
+    # 关键词覆盖率：查询词命中越多覆盖越高
+    assert keyword_coverage("列表推导式", "Python 的列表推导式是一种简洁语法") > keyword_coverage("列表推导式", "循环语句用于重复执行")
+    cands = [
+        {"content": "循环语句用于重复执行代码块", "source": "a", "chunk_db_id": 1, "similarity": 0.9},
+        {"content": "Python 的列表推导式是一种简洁创建列表的语法", "source": "b", "chunk_db_id": 2, "similarity": 0.8},
+    ]
+    ranked = rank_candidates("列表推导式", cands, top_k=2)
+    # 关键词命中的切片在混合得分下排到第一
+    assert ranked[0]["chunk_db_id"] == 2
+    assert ranked[0]["score"] > ranked[1]["score"]

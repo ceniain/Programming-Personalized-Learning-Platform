@@ -5,6 +5,8 @@ from app.models.log import CodeRun, QaLog
 from app.models.profile import LearningPath, OnboardingQuiz, PathNode, Profile
 from app.models.question import Question
 from app.models.user import User
+from app.models.answer import AnswerRecord
+from app.models.message import Message
 
 __all__ = [
     "User",
@@ -22,4 +24,6 @@ __all__ = [
     "PathNode",
     "OnboardingQuiz",
     "Question",
+    "AnswerRecord",
+    "Message",
 ]
