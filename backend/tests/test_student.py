@@ -424,3 +424,94 @@ def test_code_judge_modes_and_problem_list():
     assert items[q2_id]["has_test_cases"] is False
     assert items[q2_id]["pass_rate"] is None
     assert items[q2_id]["passed_by_me"] is False
+
+
+# ---------- V1.11 参考代码（多种解法）通过后解锁 + 练习题正确答案 ----------
+
+def test_reference_solutions_unlock_after_pass():
+    from app.db.session import SessionLocal
+    from app.models.answer import AnswerRecord
+    from app.models.question import Question
+    from app.models.user import User
+
+    course_id = _course_id("python")
+    kps = _ensure_kps(course_id)
+    kp_id = kps[0][0]
+    email = "stage5_ref_student@example.com"
+    token = _student_token(email)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    refs = [
+        {"title": "解法一：直接返回", "language": "python", "code": "class Solution:\n    def inc(self, x):\n        return x + 1\n", "explanation": "直接加一"},
+        {"title": "解法二：位运算", "language": "python", "code": "class Solution:\n    def inc(self, x):\n        return -~x\n", "explanation": "按位取反再取负"},
+    ]
+    db = SessionLocal()
+    q = db.query(Question).filter(Question.course_id == course_id, Question.stem == "【简单】参考代码解锁测试").first()
+    if q is None:
+        q = Question(
+            course_id=course_id, kp_id=kp_id, type="code", stem="【简单】参考代码解锁测试", language="python",
+            starter_code="class Solution:\n    def inc(self, x):\n        pass\n",
+            test_cases_json=json.dumps([{"args": [1], "expected": 2}, {"args": [9], "expected": 10}]),
+            reference_solutions_json=json.dumps(refs, ensure_ascii=False),
+            difficulty=1,
+        )
+        db.add(q)
+    else:
+        q.reference_solutions_json = json.dumps(refs, ensure_ascii=False)
+    qz = db.query(Question).filter(Question.course_id == course_id, Question.stem == "【简单】练习题答案展示测试").first()
+    if qz is None:
+        qz = Question(
+            course_id=course_id, kp_id=kp_id, type="quiz", stem="【简单】练习题答案展示测试",
+            options_json=json.dumps(["A 项", "B 项", "C 项"], ensure_ascii=False), answer="B",
+            explanation="B 项正确", difficulty=1,
+        )
+        db.add(qz)
+    db.commit()
+    db.refresh(q)
+    db.refresh(qz)
+    qid, qzid = q.id, qz.id
+    user = db.query(User).filter(User.email == email).first()
+    if user:
+        db.query(AnswerRecord).filter(
+            AnswerRecord.user_id == user.id, AnswerRecord.question_id.in_([qid, qzid])
+        ).delete(synchronize_session=False)
+        db.commit()
+    db.close()
+
+    # 未通过：详情只给数量，不下发参考代码
+    r = client.get(f"/api/v1/student/question/{qid}", headers=headers)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["passed_before"] is False
+    assert d["reference_count"] == 2
+    assert d["reference_solutions"] is None
+
+    # 提交错误代码：仍不下发参考代码
+    r = client.post(
+        "/api/v1/student/answer/submit", headers=headers,
+        json={"question_id": qid, "code": "class Solution:\n    def inc(self, x):\n        return x\n"},
+    )
+    d = r.json()
+    assert d["passed"] is False
+    assert d["reference_solutions"] is None and d["reference_count"] == 2
+
+    # 提交正确代码：通过并解锁 2 种解法
+    r = client.post(
+        "/api/v1/student/answer/submit", headers=headers,
+        json={"question_id": qid, "code": refs[0]["code"]},
+    )
+    d = r.json()
+    assert d["passed"] is True
+    assert d["reference_solutions"] and len(d["reference_solutions"]) == 2
+    assert d["reference_solutions"][1]["title"] == "解法二：位运算"
+
+    # 通过后再次进入详情：直接解锁
+    d2 = client.get(f"/api/v1/student/question/{qid}", headers=headers).json()
+    assert d2["passed_before"] is True
+    assert len(d2["reference_solutions"]) == 2
+
+    # 练习题（选择题）提交后返回正确答案
+    r = client.post("/api/v1/student/answer/submit", headers=headers, json={"question_id": qzid, "selected": "B"})
+    dq = r.json()
+    assert dq["passed"] is True
+    assert dq["correct_answer"] == "B"

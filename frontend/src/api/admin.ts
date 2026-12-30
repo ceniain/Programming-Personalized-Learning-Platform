@@ -140,6 +140,13 @@ export async function saveTemplate(courseId: number, payload: { name?: string; n
 
 // ==================== 题库管理 ====================
 
+export interface ReferenceSolution {
+  title?: string
+  language?: string | null
+  code: string
+  explanation?: string
+}
+
 export interface AdminQuestion {
   id: number
   course_id: number
@@ -152,6 +159,7 @@ export interface AdminQuestion {
   language: string | null
   starter_code: string | null
   test_cases: { input: string; expected: string }[] | null
+  reference_solutions: ReferenceSolution[] | null
   concept_rubric: string | null
   explanation: string | null
 }
@@ -167,6 +175,7 @@ export interface QuestionPayload {
   language?: string | null
   starter_code?: string | null
   test_cases?: { input: string; expected: string }[] | null
+  reference_solutions?: ReferenceSolution[] | null
   concept_rubric?: string | null
   explanation?: string | null
 }

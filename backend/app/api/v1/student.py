@@ -253,9 +253,26 @@ def get_exercises(kp_id: int, user: User = Depends(get_current_user), db: Sessio
     return [_question_public(q) for q in questions]
 
 
+def _has_passed_question(db: Session, user_id: int, question_id: int) -> bool:
+    """该学生是否曾经通过这道题（通过后才允许查看参考代码）。"""
+    from app.models.answer import AnswerRecord
+
+    return (
+        db.query(AnswerRecord.id)
+        .filter(
+            AnswerRecord.user_id == user_id,
+            AnswerRecord.question_id == question_id,
+            AnswerRecord.is_correct == 1,
+        )
+        .first()
+        is not None
+    )
+
+
 @router.get("/question/{question_id}")
 def get_question_detail(question_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """题目详情：题单跳转 IDE 时按 id 加载题干、starter_code、判分模式。"""
+    """题目详情：题单跳转 IDE 时按 id 加载题干、starter_code、判分模式。
+    参考代码仅在该学生通过本题后下发（未通过只返回解法数量提示）。"""
     q = db.get(Question, question_id)
     if q is None:
         raise HTTPException(404, "题目不存在")
@@ -266,6 +283,8 @@ def get_question_detail(question_id: int, user: User = Depends(get_current_user)
         judge_mode = "leetcode"
     else:
         judge_mode = "stdin"
+    passed_before = _has_passed_question(db, user.id, q.id)
+    ref_solutions = json.loads(q.reference_solutions_json) if q.reference_solutions_json else []
     return {
         "id": q.id,
         "course_id": q.course_id,
@@ -283,6 +302,9 @@ def get_question_detail(question_id: int, user: User = Depends(get_current_user)
         "judge_mode": judge_mode,
         "supported_languages": list(SUPPORTED_LANGUAGES),
         "starter_by_language": _starters_by_language(q, cases),
+        "passed_before": passed_before,
+        "reference_count": len(ref_solutions),
+        "reference_solutions": ref_solutions if passed_before else None,
     }
 
 
@@ -317,6 +339,7 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
 
     feedback = ""
     result: dict = {}
+    passed_before = _has_passed_question(db, user.id, q.id)
     if q.type == "code":
         test_cases = json.loads(q.test_cases_json) if q.test_cases_json else None
         judge_lang = body.language if body.language in SUPPORTED_LANGUAGES else (q.language or "python")
@@ -374,6 +397,9 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
     ))
     db.commit()
 
+    # 参考代码：仅通过本题后下发（本次通过或历史上已通过）
+    ref_solutions = json.loads(q.reference_solutions_json) if q.reference_solutions_json else []
+    can_view_reference = bool(passed_before or passed is True)
     return {
         "passed": passed,
         "mode": result.get("mode") if q.type == "code" else None,
@@ -387,6 +413,11 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
         "feedback": feedback,
         "mastery": mastery.get(str(q.kp_id), 0) if q.kp_id else None,
         "review": review,
+        # 非编程题：提交后返回正确答案（选择题为字母，简答题为参考要点）
+        "correct_answer": q.answer if q.type != "code" else None,
+        # 编程题：通过后返回参考代码（可含多种解法）
+        "reference_count": len(ref_solutions),
+        "reference_solutions": ref_solutions if (q.type == "code" and can_view_reference) else None,
     }
 
 

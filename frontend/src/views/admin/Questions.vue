@@ -24,6 +24,9 @@
       </el-table-column>
       <el-table-column prop="difficulty" label="难度" width="70" />
       <el-table-column v-if="activeTab === 'code'" prop="language" label="语言" width="90" />
+      <el-table-column v-if="activeTab === 'code'" label="参考代码" width="100">
+        <template #default="{ row }">{{ row.reference_solutions?.length ? `${row.reference_solutions.length} 种解法` : '未配置' }}</template>
+      </el-table-column>
       <el-table-column v-if="activeTab !== 'code'" label="答案" width="90">
         <template #default="{ row }">
           {{ row.answer ? (row.options ? `${row.answer}${row.options[letterIndex(row.answer)] ? '. ' + row.options[letterIndex(row.answer)].slice(0, 12) : ''}` : row.answer.slice(0, 12)) : '-' }}
@@ -96,6 +99,32 @@
           </el-form-item>
           <el-form-item label="测试用例">
             <div class="tc-hint">保存后请在题目列表点击「测试用例」按钮维护正式判分用例（无测试用例时题目为自由练习，不判对错）。</div>
+          </el-form-item>
+          <el-form-item label="参考代码">
+            <div style="width: 100%">
+              <div class="tc-hint" style="margin-bottom: 6px">
+                可添加多种解法（如暴力 / 双指针 / 哈希），学生<b>通过本题后</b>才可查看；未通过时不展示。
+              </div>
+              <div v-for="(s, i) in dialog.reference_solutions" :key="i" class="ref-item">
+                <div class="ref-head">
+                  <el-input v-model="s.title" placeholder="解法名称，如：解法一：双指针" style="width: 220px" size="small" />
+                  <el-select v-model="s.language" size="small" style="width: 130px">
+                    <el-option label="Python" value="python" />
+                    <el-option label="Python3" value="python3" />
+                    <el-option label="C 语言" value="c" />
+                    <el-option label="C++" value="cpp" />
+                    <el-option label="Java" value="java" />
+                    <el-option label="JavaScript" value="javascript" />
+                    <el-option label="TypeScript" value="typescript" />
+                    <el-option label="C#" value="csharp" />
+                  </el-select>
+                  <el-button size="small" type="danger" @click="dialog.reference_solutions.splice(i, 1)">删除</el-button>
+                </div>
+                <el-input v-model="s.code" type="textarea" :rows="5" placeholder="参考代码（完整可运行）" style="margin-top: 6px" />
+                <el-input v-model="s.explanation" type="textarea" :rows="1" placeholder="解法思路说明（可选）" style="margin-top: 6px" />
+              </div>
+              <el-button size="small" @click="addRefSolution">+ 添加参考解法</el-button>
+            </div>
           </el-form-item>
         </template>
 
@@ -195,9 +224,19 @@ const dialog = reactive({
   language: 'python',
   starter_code: '',
   testCases: [] as Record<string, any>[],
+  reference_solutions: [] as { title: string; language: string; code: string; explanation: string }[],
   concept_rubric: '',
   explanation: '',
 })
+
+function addRefSolution() {
+  dialog.reference_solutions.push({
+    title: `解法${['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][dialog.reference_solutions.length] || dialog.reference_solutions.length + 1}：参考实现`,
+    language: dialog.language || 'python',
+    code: '',
+    explanation: '',
+  })
+}
 
 // 测试用例维护弹窗
 type TcKind = 'args' | 'call' | 'input'
@@ -351,6 +390,12 @@ function openDialog(row?: AdminQuestion) {
   dialog.language = row?.language || 'python'
   dialog.starter_code = row?.starter_code || ''
   dialog.testCases = row?.test_cases ? JSON.parse(JSON.stringify(row.test_cases)) : []
+  dialog.reference_solutions = (row?.reference_solutions || []).map((s) => ({
+    title: s.title || '参考解法',
+    language: s.language || row?.language || 'python',
+    code: s.code || '',
+    explanation: s.explanation || '',
+  }))
   dialog.concept_rubric = row?.concept_rubric || ''
   dialog.explanation = row?.explanation || ''
   dialog.visible = true
@@ -389,6 +434,15 @@ async function save() {
     payload.language = dialog.language
     payload.starter_code = dialog.starter_code || null
     payload.test_cases = dialog.testCases.length ? dialog.testCases : null
+    const refs = dialog.reference_solutions
+      .filter((s) => (s.code || '').trim())
+      .map((s, i) => ({
+        title: s.title || `参考解法 ${i + 1}`,
+        language: s.language || dialog.language,
+        code: s.code,
+        explanation: s.explanation || '',
+      }))
+    payload.reference_solutions = refs.length ? refs : null
   }
 
   dialog.saving = true
@@ -434,6 +488,18 @@ onMounted(async () => {
 }
 .page-title {
   margin-top: 0;
+}
+.ref-item {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  background: #fafafa;
+}
+.ref-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .controls {
   display: flex;

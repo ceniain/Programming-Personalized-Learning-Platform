@@ -369,6 +369,34 @@ def test_student_message_to_admin():
 
 # ---------- 数据看板 ----------
 
+def test_admin_reference_solutions_validation():
+    token = _admin_token()
+    headers = _headers(token)
+    courses = client.get("/api/v1/admin/courses", headers=headers).json()
+    course_id = courses[0]["id"]
+    payload = {
+        "course_id": course_id,
+        "type": "code",
+        "difficulty": 1,
+        "stem": "【测试】参考代码校验题",
+        "language": "python",
+        "starter_code": "def f(x):\n    pass\n",
+        "reference_solutions": [
+            {"title": "解法一", "language": "python", "code": "def f(x):\n    return x\n"},
+            {"title": "解法二", "language": "python", "code": "def f(x):\n    return int(x)\n", "explanation": "等价写法"},
+        ],
+    }
+    r = client.post("/api/v1/admin/questions", headers=headers, json=payload)
+    assert r.status_code == 200, r.text
+    q = r.json()
+    assert len(q["reference_solutions"]) == 2 and q["reference_solutions"][0]["title"] == "解法一"
+    # 空代码应被拒绝
+    bad = dict(payload, reference_solutions=[{"title": "空", "code": "   "}])
+    r2 = client.post("/api/v1/admin/questions", headers=headers, json=bad)
+    assert r2.status_code == 400
+    client.delete(f"/api/v1/admin/questions/{q['id']}", headers=headers)
+
+
 def test_stats_overview():
     token = _admin_token()
     r = client.get("/api/v1/admin/stats/overview", headers=_headers(token))

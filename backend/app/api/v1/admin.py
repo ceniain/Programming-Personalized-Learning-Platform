@@ -396,8 +396,35 @@ class QuestionBody(BaseModel):
     language: str | None = None
     starter_code: str | None = None
     test_cases: list[dict] | None = None
+    reference_solutions: list[dict] | None = None
     concept_rubric: str | None = None
     explanation: str | None = None
+
+
+def _normalize_reference_solutions(sols: list[dict] | None) -> list[dict] | None:
+    """校验并规范化参考代码（支持多种解法）。"""
+    if not sols:
+        return None
+    if len(sols) > 10:
+        raise HTTPException(400, "参考代码最多 10 种解法")
+    out: list[dict] = []
+    for i, s in enumerate(sols, 1):
+        if not isinstance(s, dict):
+            raise HTTPException(400, f"第 {i} 个参考解法格式错误：应为 JSON 对象")
+        code = str(s.get("code") or "").strip()
+        if not code:
+            raise HTTPException(400, f"第 {i} 个参考解法的代码不能为空")
+        if len(code) > 20000:
+            raise HTTPException(400, f"第 {i} 个参考解法代码过长（≤20000 字符）")
+        out.append(
+            {
+                "title": str(s.get("title") or f"参考解法 {i}").strip()[:60],
+                "language": str(s.get("language") or "").strip() or None,
+                "code": code,
+                "explanation": str(s.get("explanation") or "").strip()[:1000],
+            }
+        )
+    return out
 
 
 def _question_out(q: Question) -> dict:
@@ -413,6 +440,7 @@ def _question_out(q: Question) -> dict:
         "language": q.language,
         "starter_code": q.starter_code,
         "test_cases": json.loads(q.test_cases_json) if q.test_cases_json else None,
+        "reference_solutions": json.loads(q.reference_solutions_json) if q.reference_solutions_json else None,
         "concept_rubric": q.concept_rubric,
         "explanation": q.explanation,
     }
@@ -446,6 +474,7 @@ def create_question(body: QuestionBody, db: Session = Depends(get_db), admin: Us
         raise HTTPException(400, "题干不能为空")
     if body.type == "code" and body.test_cases:
         _validate_test_cases(body.test_cases)
+    ref_solutions = _normalize_reference_solutions(body.reference_solutions) if body.type == "code" else None
 
     q = Question(
         course_id=body.course_id,
@@ -458,6 +487,7 @@ def create_question(body: QuestionBody, db: Session = Depends(get_db), admin: Us
         language=body.language,
         starter_code=body.starter_code,
         test_cases_json=json.dumps(body.test_cases, ensure_ascii=False) if body.test_cases else None,
+        reference_solutions_json=json.dumps(ref_solutions, ensure_ascii=False) if ref_solutions else None,
         concept_rubric=body.concept_rubric,
         explanation=body.explanation,
     )
@@ -476,6 +506,7 @@ def update_question(question_id: int, body: QuestionBody, db: Session = Depends(
         raise HTTPException(400, "type 只能是 quiz / concept / code")
     if body.type == "code" and body.test_cases:
         _validate_test_cases(body.test_cases)
+    ref_solutions = _normalize_reference_solutions(body.reference_solutions) if body.type == "code" else None
     q.course_id = body.course_id
     q.kp_id = body.kp_id
     q.type = body.type
@@ -486,6 +517,7 @@ def update_question(question_id: int, body: QuestionBody, db: Session = Depends(
     q.language = body.language
     q.starter_code = body.starter_code
     q.test_cases_json = json.dumps(body.test_cases, ensure_ascii=False) if body.test_cases else None
+    q.reference_solutions_json = json.dumps(ref_solutions, ensure_ascii=False) if ref_solutions else None
     q.concept_rubric = body.concept_rubric
     q.explanation = body.explanation
     db.commit()

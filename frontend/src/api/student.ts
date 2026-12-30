@@ -117,6 +117,13 @@ export async function listProblems(courseId?: number): Promise<ProblemItem[]> {
   return data
 }
 
+export interface ReferenceSolution {
+  title: string
+  language: string | null
+  code: string
+  explanation?: string
+}
+
 export interface QuestionDetail {
   id: number
   course_id: number
@@ -134,6 +141,9 @@ export interface QuestionDetail {
   judge_mode: 'leetcode' | 'stdin' | 'free'
   supported_languages?: string[]
   starter_by_language?: Record<string, string | null>
+  passed_before?: boolean
+  reference_count?: number
+  reference_solutions?: ReferenceSolution[] | null
 }
 
 export async function getQuestionDetail(questionId: number): Promise<QuestionDetail> {

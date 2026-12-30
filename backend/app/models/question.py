@@ -21,6 +21,7 @@ class Question(Base):
     language = Column(String(16), nullable=True)  # code 题：python / c
     starter_code = Column(Text, nullable=True)  # code 题
     test_cases_json = Column(Text, nullable=True)  # code 题
+    reference_solutions_json = Column(Text, nullable=True)  # code 题：参考代码（可多种解法）JSON [{title, language, code, explanation}]
     concept_rubric = Column(Text, nullable=True)  # concept 简答题判分要点
     explanation = Column(Text, nullable=True)  # 答案解析
     created_at = Column(DateTime, default=datetime.now)

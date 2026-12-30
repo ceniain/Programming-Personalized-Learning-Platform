@@ -61,8 +61,21 @@
           {{ resultTitle(results[q.id]) }}（当前掌握度：{{ results[q.id].mastery ?? '-' }}）
         </template>
         <div v-if="results[q.id].stderr" class="explain">错误输出：{{ results[q.id].stderr }}</div>
+        <div v-if="results[q.id].correct_answer" class="explain">
+          <b>正确答案：</b>{{ formatCorrectAnswer(q, results[q.id].correct_answer) }}
+        </div>
         <div v-if="results[q.id].explanation" class="explain">解析：{{ results[q.id].explanation }}</div>
         <div v-if="results[q.id].feedback" class="explain">提示：{{ results[q.id].feedback }}</div>
+        <div v-if="results[q.id].reference_solutions?.length" class="ref-block">
+          <div class="explain">
+            <b>参考代码（{{ results[q.id].reference_solutions.length }} 种解法，通过后解锁）：</b>
+          </div>
+          <div v-for="(s, si) in results[q.id].reference_solutions" :key="si" class="ref-card">
+            <div class="ref-title">{{ s.title || `解法 ${si + 1}` }}</div>
+            <pre class="ref-code">{{ s.code }}</pre>
+            <div v-if="s.explanation" class="explain">思路：{{ s.explanation }}</div>
+          </div>
+        </div>
         <div v-if="results[q.id].review" class="explain">
           复习安排：下次复习 {{ results[q.id].review.next_review_at }}（间隔 {{ results[q.id].review.interval_days }} 天）
         </div>
@@ -91,6 +104,15 @@ const loading = ref(true)
 
 function letter(i: number) {
   return String.fromCharCode(65 + i)
+}
+
+// 选择题：答案字母 + 选项内容；简答题：直接展示参考要点
+function formatCorrectAnswer(q: Question, ans: string) {
+  if (q.options?.length && ans.length === 1 && ans >= 'A' && ans <= 'Z') {
+    const idx = ans.charCodeAt(0) - 65
+    return q.options[idx] ? `${ans}. ${q.options[idx]}` : ans
+  }
+  return ans
 }
 
 function typeLabel(t: string) {
@@ -225,6 +247,32 @@ async function submit(q: Question) {
 }
 .result {
   margin-top: 12px;
+}
+.ref-block {
+  margin-top: 8px;
+}
+.ref-card {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-top: 6px;
+  background: #fafafa;
+}
+.ref-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.ref-code {
+  margin: 0;
+  padding: 8px 10px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
 }
 .explain {
   margin-top: 6px;

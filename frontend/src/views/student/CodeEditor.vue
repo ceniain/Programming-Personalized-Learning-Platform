@@ -40,6 +40,10 @@
             <el-tag v-else-if="question.judge_mode === 'stdin'" size="small" type="warning">输入输出判分</el-tag>
             <el-tag v-else size="small" type="info">自由练习（暂无测试用例）</el-tag>
             <el-button size="small" @click="openAsk">提问管理员</el-button>
+            <el-button v-if="refSolutions.length" size="small" type="success" plain @click="refDialog.visible = true">
+              查看参考代码（{{ refSolutions.length }} 种解法）
+            </el-button>
+            <el-tag v-else-if="referenceCount > 0" size="small" type="info">通过后可查看 {{ referenceCount }} 种参考解法</el-tag>
           </div>
         </div>
       </template>
@@ -137,9 +141,28 @@
         <pre class="stderr">{{ result.stderr }}</pre>
       </div>
       <div v-if="result?.coach_feedback" class="coach">{{ result.coach_feedback }}</div>
+      <div v-if="result?.passed === true && refSolutions.length" class="ref-unlocked">
+        <el-alert type="success" :closable="false" style="margin-bottom: 8px">
+          <template #title>恭喜通过本题！已解锁参考代码（{{ refSolutions.length }} 种解法），可对比你的写法与思路。</template>
+        </el-alert>
+        <el-button type="success" plain @click="refDialog.visible = true">查看参考代码（{{ refSolutions.length }} 种解法）</el-button>
+      </div>
     </el-card>
 
     <AiAssistant ref="assistantRef" :context="assistantContext" :ready="!!result" />
+
+    <!-- 参考代码弹窗（通过后可见） -->
+    <el-dialog v-model="refDialog.visible" :title="`参考代码（${refSolutions.length} 种解法）`" width="760px" top="6vh">
+      <div v-for="(s, i) in refSolutions" :key="i" class="ref-card">
+        <div class="ref-title">
+          <b>{{ s.title || `解法 ${i + 1}` }}</b>
+          <el-tag size="small" effect="plain" style="margin-left: 8px">{{ langLabel(s.language || question?.language || null) }}</el-tag>
+          <el-button size="small" style="margin-left: auto" @click="copyCode(s.code)">复制代码</el-button>
+        </div>
+        <pre class="ref-code">{{ s.code }}</pre>
+        <div v-if="s.explanation" class="ref-explain">思路：{{ s.explanation }}</div>
+      </div>
+    </el-dialog>
 
     <!-- 向管理员提问 -->
     <el-dialog v-model="askDialog.visible" title="向管理员提问" width="560px">
@@ -183,6 +206,7 @@ import {
   createMessage,
   listMyMessages,
   type QuestionDetail,
+  type ReferenceSolution,
   type StudentMessage,
 } from '../../api/student'
 
@@ -223,6 +247,17 @@ let autoContent = TEMPLATES.python
 
 const askDialog = reactive({ visible: false, saving: false, content: '' })
 const myMessages = ref<StudentMessage[]>([])
+// 参考代码：仅通过本题后由后端下发（含多种解法）
+const refSolutions = ref<ReferenceSolution[]>([])
+const referenceCount = ref(0)
+const refDialog = reactive({ visible: false })
+
+function copyCode(code: string) {
+  navigator.clipboard?.writeText(code).then(
+    () => ElMessage.success('已复制代码'),
+    () => ElMessage.warning('复制失败，请手动选择复制'),
+  )
+}
 
 function langLabel(lang: string | null) {
   return (
@@ -300,6 +335,9 @@ onMounted(async () => {
         editor!.setValue(question.value.starter_code)
         autoContent = question.value.starter_code
       }
+      // 参考代码：之前已通过则直接解锁，否则只显示数量提示
+      referenceCount.value = question.value?.reference_count || 0
+      refSolutions.value = question.value?.reference_solutions || []
       // 有题目时默认进入正式判分模式，语言锁定为题目语言
       mode.value = 'judge'
     } catch (e: any) {
@@ -371,6 +409,8 @@ async function run() {
     if (mode.value === 'judge' && question.value) {
       // 正式判分：按题目内置测试用例判分，使用所选语言（Python / C / C++ / Java），记录通过率与画像
       result.value = await submitAnswer({ question_id: question.value.id, code, source: 'ide', language: language.value })
+      if (result.value?.reference_count != null) referenceCount.value = result.value.reference_count
+      if (result.value?.reference_solutions?.length) refSolutions.value = result.value.reference_solutions
     } else {
       // 自由调试：按所选语言运行，可带自定义输入，不判对错、不记通过率
       result.value = await runCode(language.value, code, stdinText.value)
@@ -427,6 +467,35 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.ref-card {
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.ref-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ref-code {
+  margin: 0;
+  padding: 10px 12px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
+}
+.ref-explain {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #606266;
+  line-height: 1.6;
 }
 .ask-q {
   margin-bottom: 8px;
