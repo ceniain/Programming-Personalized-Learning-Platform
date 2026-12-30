@@ -8,6 +8,7 @@
 
 from app.services import llm
 from app.services.agents import guardian, router
+from app.services.agents.context import build_context
 from app.services.agents.prompts import COACH_SYSTEM
 from app.services.rag.retrieve import retrieve_chunks
 
@@ -25,18 +26,27 @@ def _retrieve(question: str, course_id: int | None) -> list[dict]:
         return []
 
 
-def _coach_draft(question: str, code: str, chunks: list[dict], guard_reason: str | None = None) -> str:
-    kb_text = "\n\n".join(f"[来源:{c['source']}] {c['content']}" for c in chunks)
-    extra = f"\n\n（上一次回答被风控拒绝，原因：{guard_reason}，请修正。）" if guard_reason else ""
-    kb_block = f"课程知识片段：\n{kb_text}\n\n" if kb_text else ""
+def _coach_draft(
+    question: str, code: str, chunks: list[dict], guard_reason: str | None = None
+) -> tuple[str, dict]:
+    """用统一 ContextBuilder 组装上下文并生成错误分析草稿，返回 (草稿, context_meta)。"""
+    sections, meta = build_context(
+        question="",
+        code=code,
+        error_info=question,
+        chunks=chunks,
+        guard_reason=guard_reason,
+    )
+    kb_block = f"课程知识片段：\n{sections['kb']}\n\n" if sections["kb"] else ""
+    extra = ("\n\n" + sections["guard"]) if sections["guard"] else ""
     messages = [
         {"role": "system", "content": COACH_SYSTEM},
-        {"role": "user", "content": f"{kb_block}错误/运行信息：\n{question}\n\n学生代码：\n{code}{extra}"},
+        {"role": "user", "content": f"{kb_block}错误/运行信息：\n{sections['error_info']}\n\n学生代码：\n{code}{extra}"},
     ]
     try:
-        return llm.chat(messages)
+        return llm.chat(messages), meta
     except Exception:
-        return f"（大模型暂时不可用）请先根据错误输出自行排查：\n{question[:300]}"
+        return f"（大模型暂时不可用）请先根据错误输出自行排查：\n{question[:300]}", meta
 
 
 def analyze_code_error(code: str, question: str, course_id: int | None = None) -> dict:
@@ -47,7 +57,7 @@ def analyze_code_error(code: str, question: str, course_id: int | None = None) -
 
     # 2) Coach：检索课程知识片段并生成错误分析草稿
     chunks = _retrieve(question, course_id)
-    draft = _coach_draft(question, code, chunks)
+    draft, context_meta = _coach_draft(question, code, chunks)
 
     # 3) Guardian：有知识片段时做一致性校验，未通过则重生成一次
     guard_state: dict = {"draft_answer": draft, "retrieved_chunks": chunks}
@@ -55,7 +65,7 @@ def analyze_code_error(code: str, question: str, course_id: int | None = None) -
     retries = 0
     while guard.get("guard_result") != "passed" and retries < MAX_RETRY:
         retries += 1
-        draft = _coach_draft(question, code, chunks, guard.get("guard_reason"))
+        draft, context_meta = _coach_draft(question, code, chunks, guard.get("guard_reason"))
         guard_state = {"draft_answer": draft, "retrieved_chunks": chunks}
         guard = guardian.guardian(guard_state)
 
@@ -66,4 +76,5 @@ def analyze_code_error(code: str, question: str, course_id: int | None = None) -
         "intent": intent,
         "guard": guard.get("guard_result", "passed"),
         "sources": len(chunks),
+        "context": context_meta,
     }

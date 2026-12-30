@@ -1,8 +1,7 @@
 """答疑讲解节点：RAG 检索 → 阈值过滤 → 拼 Prompt（含学生画像） → 调 LLM → 带引用来源。"""
 
-from app.db.session import SessionLocal
-from app.models.course import KnowledgePoint
 from app.services import llm
+from app.services.agents.context import build_context, build_profile_hint
 from app.services.agents.prompts import TUTOR_SYSTEM
 from app.services.agents.state import AgentState
 from app.services.rag.retrieve import retrieve_chunks
@@ -22,30 +21,9 @@ def _retrieve(query: str, course_id: int | None, top_k: int = 3) -> tuple[list[d
 
 
 def _build_profile_hint(mastery: dict, course_id: int | None) -> str:
-    """从 mastery 取当前课程 Top-3 薄弱知识点，拼出≤200字画像提示。"""
-    if not mastery or not course_id:
-        return ""
-    db = SessionLocal()
-    try:
-        kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
-        kp_map = {str(k.id): k.name for k in kps}
-    finally:
-        db.close()
-
-    # 只看当前课程的知识点，按掌握度升序取薄弱 Top-N
-    weak = sorted(
-        ((k, v) for k, v in mastery.items() if k in kp_map),
-        key=lambda x: x[1],
-    )[:WEAK_TOP_N]
-    if not weak:
-        return ""
-
-    items = "、".join(f"{kp_map[k]}（{v}%）" for k, v in weak)
-    return (
-        f"\n\n【学生画像】该学生在本课程的薄弱知识点：{items}。"
-        f"请结合其当前水平作答：若薄弱项与问题相关，先用一两句话补前置概念，再展开回答；"
-        f"避免使用其未掌握的术语。"
-    )
+    """兼容旧调用：返回≤200字画像提示（实现已迁移至 context.build_profile_hint）。"""
+    hint, _count = build_profile_hint(mastery, course_id)
+    return hint
 
 
 def tutor(state: AgentState) -> dict:
@@ -55,9 +33,17 @@ def tutor(state: AgentState) -> dict:
     chunks, ids, _max_sim = _retrieve(question, course_id)
 
     if not chunks:
+        _sections, miss_meta = build_context(
+            question=question,
+            mastery=mastery,
+            course_id=course_id,
+            history=state.get("history"),
+            chunks=[],
+        )
         return {
             "retrieved_chunks": [],
             "retrieved_ids": [],
+            "context_meta": miss_meta,
             "draft_answer": (
                 "课程资料中未检索到与你的问题直接相关的片段。可能原因：\n"
                 "①该问题超出本课程范围（例如问其他课程的概念）；\n"
@@ -68,19 +54,19 @@ def tutor(state: AgentState) -> dict:
             ),
         }
 
-    kb_text = "\n\n".join(f"[来源:{c['source']}] {c['content']}" for c in chunks)
-    reason = state.get("guard_reason")
-    extra = f"\n\n（上一次回答被风控拒绝，原因：{reason}，请修正后重新回答。）" if reason else ""
-    profile_hint = _build_profile_hint(mastery, course_id)
-    # 短期记忆（会话）：最近 4 轮问答摘要，仅当前学生本人
-    history = state.get("history") or []
-    hist_lines = []
-    for h in history[-4:]:
-        q_txt = str(h.get("q", ""))[:200]
-        a_txt = str(h.get("a", ""))[:200]
-        if q_txt:
-            hist_lines.append(f"学生：{q_txt}\n助手：{a_txt}")
-    hist_block = ("\n\n【最近对话】\n" + "\n".join(hist_lines)) if hist_lines else ""
+    # 统一上下文管理：按预算与优先级组装（问题 > 画像 > 课程片段 > 最近对话）
+    sections, meta = build_context(
+        question=question,
+        mastery=mastery,
+        course_id=course_id,
+        history=state.get("history"),
+        chunks=chunks,
+        guard_reason=state.get("guard_reason"),
+    )
+    kb_text = sections["kb"]
+    hist_block = ("\n\n【最近对话】\n" + sections["history"]) if sections["history"] else ""
+    profile_hint = sections["profile"]
+    extra = ("\n\n" + sections["guard"]) if sections["guard"] else ""
     messages = [
         {"role": "system", "content": TUTOR_SYSTEM},
         {"role": "user", "content": f"课程知识片段：\n{kb_text}{hist_block}\n\n学生问题：{question}{profile_hint}{extra}"},
@@ -90,4 +76,4 @@ def tutor(state: AgentState) -> dict:
     except Exception:
         answer = f"（大模型暂时不可用，以下为检索到的课程片段）\n\n{kb_text}"
 
-    return {"retrieved_chunks": chunks, "retrieved_ids": ids, "draft_answer": answer}
+    return {"retrieved_chunks": chunks, "retrieved_ids": ids, "draft_answer": answer, "context_meta": meta}

@@ -186,12 +186,21 @@ export interface ChatCitation {
   content: string
 }
 
+export interface ChatContextMeta {
+  history_rounds?: number
+  weak_kps?: number
+  chunks?: number
+  chars_used?: number
+  chars_budget?: number
+  truncated?: boolean
+}
+
 export async function askStream(
   question: string,
   courseId: number | null,
   history: { q: string; a: string }[],
   onDelta: (text: string) => void,
-  onMeta: (meta: { guard: string; sources: number; citations?: ChatCitation[] }) => void,
+  onMeta: (meta: { guard: string; sources: number; citations?: ChatCitation[]; context?: ChatContextMeta }) => void,
 ): Promise<void> {
   const token = localStorage.getItem('token') || ''
   const res = await fetch('/api/v1/chat/ask', {
@@ -220,7 +229,7 @@ export async function askStream(
       try {
         const obj = JSON.parse(payload)
         if (obj.type === 'delta') onDelta(obj.text)
-        else if (obj.type === 'meta') onMeta({ guard: obj.guard, sources: obj.sources, citations: obj.citations || [] })
+        else if (obj.type === 'meta') onMeta({ guard: obj.guard, sources: obj.sources, citations: obj.citations || [], context: obj.context || {} })
       } catch {
         // 忽略无法解析的分片
       }

@@ -95,8 +95,9 @@ def test_chat_ask_stream():
 
     assert "data:" in body
     assert "meta" in body
-    # 回答溯源：meta 事件下发 citations 列表
+    # 回答溯源：meta 事件下发 citations 列表；上下文统计随 meta 下发
     assert "citations" in body
+    assert '"context"' in body
 
 
 # ---------- 单元测试：混合检索（向量 + 关键词覆盖加权重排） ----------
@@ -114,3 +115,45 @@ def test_hybrid_rank_candidates():
     # 关键词命中的切片在混合得分下排到第一
     assert ranked[0]["chunk_db_id"] == 2
     assert ranked[0]["score"] > ranked[1]["score"]
+
+
+# ---------- 单元测试：多智能体上下文管理（V1.10） ----------
+
+def test_context_builder_budget_and_trimming():
+    from app.services.agents.context import MAX_CONTEXT_CHARS, build_context
+
+    course_id = _python_course_id()
+    mastery = {"1": 10, "2": 20, "3": 30, "4": 80}
+    chunks = [{"content": "列表是 Python 的有序可变序列。" * 40, "source": "列表"}] * 3
+    history = [{"q": "问题" + str(i) + "：" + "问" * 180, "a": "回答" * 90} for i in range(4)]
+
+    # 预算内：问题/画像/片段/历史全部保留
+    short_chunks = [{"content": "列表是 Python 的有序可变序列。" * 15, "source": "列表"}]
+    sections, meta = build_context(
+        question="什么是列表推导式",
+        mastery=mastery,
+        course_id=course_id,
+        history=history[:2],
+        chunks=short_chunks,
+    )
+    assert meta["chars_used"] <= MAX_CONTEXT_CHARS
+    assert meta["truncated"] is False
+    assert meta["weak_kps"] >= 1
+    assert meta["chunks"] == 1
+    assert meta["history_rounds"] == 2
+    assert "【学生画像】" in sections["profile"] and "变量与数据类型" in sections["profile"]
+
+    # 超预算：片段被截断、最旧历史被丢弃，当前问题与画像始终保留
+    sections2, meta2 = build_context(
+        question="什么是列表推导式",
+        mastery=mastery,
+        course_id=course_id,
+        history=history,
+        chunks=chunks * 4,
+    )
+    assert meta2["chars_used"] <= MAX_CONTEXT_CHARS
+    assert meta2["truncated"] is True
+    assert sections2["question"] == "什么是列表推导式"
+    assert meta2["weak_kps"] >= 1 and "【学生画像】" in sections2["profile"]
+    # 历史按优先级最低被先丢弃/减少（最多 4 轮，且总字数受控）
+    assert meta2["history_rounds"] <= 4

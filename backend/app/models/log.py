@@ -16,6 +16,7 @@ class QaLog(Base):
     retrieved_ids = Column(Text, nullable=True)  # JSON 数组：命中的 kb_chunk id
     answer = Column(Text, nullable=True)
     guard_result = Column(String(16), nullable=True)  # passed / regenerated / fallback
+    context_meta = Column(Text, nullable=True)  # JSON：本轮注入上下文统计（历史/画像/片段/字数预算/裁剪）
     created_at = Column(DateTime, default=datetime.now)
 
 

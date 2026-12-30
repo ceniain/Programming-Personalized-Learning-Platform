@@ -74,4 +74,16 @@ def planner(state: AgentState) -> dict:
         f"{i+1}. {n['name']}（掌握度 {n['mastery']}%）→ {_status_hint(n['status'])}"
         for i, n in enumerate(nodes)
     ]
-    return {"final_answer": "已生成学习路径（基于你的测评掌握度）：\n" + "\n".join(lines), "guard_result": "passed"}
+    from app.services.agents.context import build_context
+
+    _sections, meta = build_context(
+        question=state.get("question", ""),
+        mastery=mastery,
+        course_id=course_id,
+        history=state.get("history"),
+    )
+    return {
+        "final_answer": "已生成学习路径（基于你的测评掌握度）：\n" + "\n".join(lines),
+        "guard_result": "passed",
+        "context_meta": meta,
+    }

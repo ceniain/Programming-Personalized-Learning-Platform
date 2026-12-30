@@ -59,6 +59,8 @@ def ask(body: AskRequest, user: User = Depends(get_current_user)):
             for c in retrieved_chunks
         ]
 
+        context_meta = state.get("context_meta") or {}
+
         # 审计日志入库
         db = SessionLocal()
         try:
@@ -69,13 +71,14 @@ def ask(body: AskRequest, user: User = Depends(get_current_user)):
                     retrieved_ids=json.dumps(retrieved_ids),
                     answer=final,
                     guard_result=guard,
+                    context_meta=json.dumps(context_meta, ensure_ascii=False),
                 )
             )
             db.commit()
         finally:
             db.close()
 
-        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations, 'context': context_meta}, ensure_ascii=False)}\n\n"
         step = 30
         for i in range(0, len(final), step):
             yield f"data: {json.dumps({'type': 'delta', 'text': final[i:i + step]}, ensure_ascii=False)}\n\n"

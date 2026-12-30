@@ -13,6 +13,11 @@
       <div v-if="m.meta" class="meta">
         <el-tag size="small" type="success" effect="plain" style="margin-right: 6px">个性化</el-tag>
         Guardian：{{ m.meta.guard }} · 引用 {{ m.meta.sources }} 条
+        <span v-if="m.meta.context && m.meta.context.chars_budget">
+          · 上下文：历史 {{ m.meta.context.history_rounds || 0 }} 轮 · 画像 {{ m.meta.context.weak_kps || 0 }} 项 · 片段
+          {{ m.meta.context.chunks || 0 }} 条 · 约 {{ m.meta.context.chars_used || 0 }}/{{ m.meta.context.chars_budget }} 字
+          <span v-if="m.meta.context.truncated">（已按预算裁剪）</span>
+        </span>
         <div v-if="m.meta.citations && m.meta.citations.length" class="citations">
           <details>
             <summary>查看参考片段（{{ m.meta.citations.length }}）</summary>
@@ -53,6 +58,14 @@ interface ChatMeta {
   guard: string
   sources: number
   citations?: Citation[]
+  context?: {
+    history_rounds?: number
+    weak_kps?: number
+    chunks?: number
+    chars_used?: number
+    chars_budget?: number
+    truncated?: boolean
+  }
 }
 const messages = ref<{ role: string; content: string; meta?: ChatMeta }[]>([])
 const input = ref('')
