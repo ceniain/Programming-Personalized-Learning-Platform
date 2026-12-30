@@ -8,6 +8,20 @@
     </div>
 
     <div class="messages" ref="msgRef">
+      <div v-if="!messages.length" class="welcome">
+        <div class="welcome-title">你好，我是你的编程学习助手</div>
+        <div class="welcome-sub">选择上方课程方向后提问，我可以结合你的掌握度、课程资料和学习路径，帮你做这些事：</div>
+        <div class="welcome-grid">
+          <div class="welcome-item"><b>概念答疑</b><span>讲解知识点、举例说明，并附上课程资料出处</span></div>
+          <div class="welcome-item"><b>对话式排计划</b><span>告诉我考试范围、天数和每天时长，生成可导入的临时学习计划</span></div>
+          <div class="welcome-item"><b>薄弱点诊断</b><span>根据你的 BKT 掌握度指出薄弱知识点和复习建议</span></div>
+          <div class="welcome-item"><b>学习路径规划</b><span>结合前置关系推荐下一步该学什么</span></div>
+        </div>
+        <div class="welcome-examples">
+          <span class="we-label">试试这样问：</span>
+          <el-tag v-for="ex in examples" :key="ex" class="we-tag" effect="plain" @click="useExample(ex)">{{ ex }}</el-tag>
+        </div>
+      </div>
       <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
         <div class="bubble">{{ m.content }}</div>
       <div v-if="m.meta" class="meta">
@@ -129,6 +143,21 @@ async function doImport(plan: TempPlanMeta) {
 const input = ref('')
 const streaming = ref(false)
 const msgRef = ref<HTMLDivElement>()
+const examples = [
+  '我下周要考数组和链表，每天 1 小时，帮我排计划',
+  '什么是列表推导式？',
+  '我目前最薄弱的知识点是什么？',
+  '结合我的学习路径，下一步该学什么？',
+]
+function useExample(text: string) {
+  if (streaming.value) return
+  input.value = text
+  if (!courseId.value) {
+    ElMessage.info('请先在上方选择课程方向，再点击发送')
+    return
+  }
+  send()
+}
 
 onMounted(async () => {
   courses.value = await listCourses()
@@ -206,6 +235,59 @@ async function send() {
   border-radius: 8px;
   padding: 16px;
   margin: 12px 0;
+}
+.welcome {
+  border: 1px solid #e4e7ed;
+  background: #fafcff;
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.welcome-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+}
+.welcome-sub {
+  font-size: 13px;
+  color: #606266;
+  margin: 6px 0 12px;
+}
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.welcome-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.welcome-item b {
+  font-size: 13px;
+  color: #409eff;
+}
+.welcome-item span {
+  color: #909399;
+}
+.welcome-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.we-label {
+  font-size: 12px;
+  color: #909399;
+}
+.we-tag {
+  cursor: pointer;
 }
 .msg {
   display: flex;
