@@ -43,6 +43,11 @@
                 <template v-if="sources > 0"> · 引用 {{ sources }} 条课程知识片段</template>
                 <template v-else> · 未命中课程知识片段（基于通用编程知识分析）</template>
               </div>
+              <div v-if="codeChecks.length || behavior" class="verify-row">
+                <el-tag v-if="codeChecks.length" size="small" :type="verifyTagType">{{ verifyText }}</el-tag>
+                <el-tag v-if="behavior" size="small" type="warning" effect="plain">学习行为：{{ behavior.label }}</el-tag>
+                <div v-if="behavior?.advice" class="behavior-tip">{{ behavior.advice }}</div>
+              </div>
               <div class="feedback">{{ feedback }}</div>
             </template>
             <div v-else-if="!errorMsg" class="state tip">
@@ -94,6 +99,24 @@ const feedback = ref('')
 const errorMsg = ref('')
 const agentChain = ref<string[]>([])
 const sources = ref(0)
+const codeChecks = ref<any[]>([])
+const behavior = ref<any>(null)
+
+const verifyText = computed(() => {
+  if (!codeChecks.value.length) return ''
+  const failed = codeChecks.value.find((c) => c.status === 'failed')
+  if (failed) return `沙箱验证：未通过（${(failed.message || '').slice(0, 30)}）`
+  if (codeChecks.value.some((c) => c.status === 'passed' || c.status === 'syntax_ok')) return '沙箱验证：通过'
+  const first = codeChecks.value[0]
+  if (first.status === 'busy') return '沙箱验证：服务繁忙已跳过'
+  if (first.status === 'timeout') return '沙箱验证：超时已跳过'
+  return '沙箱验证：已跳过'
+})
+const verifyTagType = computed(() => {
+  if (codeChecks.value.some((c) => c.status === 'failed')) return 'danger'
+  if (codeChecks.value.some((c) => c.status === 'passed' || c.status === 'syntax_ok')) return 'success'
+  return 'info'
+})
 
 // 三种形态：待机（sleep）/ 思考中（thinking）/ 回答（answer）
 const mascotState = computed<'idle' | 'thinking' | 'answer'>(() => {
@@ -196,6 +219,8 @@ async function analyze() {
     feedback.value = res.feedback
     agentChain.value = res.agent_chain || []
     sources.value = res.sources || 0
+    codeChecks.value = res.code_checks || []
+    behavior.value = res.behavior || null
   } catch (e: any) {
     errorMsg.value = e.response?.data?.detail || e.message || '分析失败，请稍后重试'
   } finally {
@@ -229,6 +254,8 @@ function reset() {
   errorMsg.value = ''
   agentChain.value = []
   sources.value = 0
+  codeChecks.value = []
+  behavior.value = null
 }
 
 defineExpose({ reset, open: () => { if (!visible.value) togglePanel() } })
@@ -330,6 +357,21 @@ defineExpose({ reset, open: () => { if (!visible.value) togglePanel() } })
   40% { transform: translateY(-4px); opacity: 1; }
 }
 
+.verify-row {
+  margin: 6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.behavior-tip {
+  width: 100%;
+  font-size: 12px;
+  color: #8a6d3b;
+  background: #fff8e6;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
 .panel {
   position: fixed;
   width: 340px;

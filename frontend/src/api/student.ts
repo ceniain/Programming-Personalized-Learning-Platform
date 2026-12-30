@@ -176,9 +176,48 @@ export async function getProfile(): Promise<ProfileData> {
   return data
 }
 
+export interface CodeCheck {
+  language: string
+  status: string
+  message: string
+  duration: number
+  cached?: boolean
+}
+
+export interface BehaviorInfo {
+  type: string
+  label: string
+  advice: string
+  run_seq?: number | null
+  diff_span?: number | null
+  elapsed_sec?: number | null
+}
+
+export interface BehaviorSummary {
+  latest: (BehaviorInfo & {
+    id?: number
+    language?: string
+    behavior_type?: string
+    created_at?: string
+    behavior?: BehaviorInfo
+  }) | null
+  stats: { type: string; label: string; count: number }[]
+  recent: {
+    id: number
+    language: string
+    behavior_type: string
+    behavior_label: string
+    advice: string
+    run_seq: number | null
+    diff_span: number | null
+    elapsed_sec: number | null
+    created_at: string | null
+  }[]
+}
+
 export async function runCode(language: string, code: string, stdin?: string) {
   const { data } = await http.post('/code/run', { language, code, stdin })
-  return data
+  return data as any & { behavior?: BehaviorInfo }
 }
 
 // AI 分析错误：把代码 + 报错 / 输出 / 未通过用例交给 Coach
@@ -189,8 +228,25 @@ export async function analyzeCode(payload: {
   stdout?: string
   question_id?: number | null
   cases?: any[]
-}): Promise<{ feedback: string; agent_chain?: string[]; sources?: number; guard?: string }> {
+}): Promise<{
+  feedback: string
+  agent_chain?: string[]
+  sources?: number
+  guard?: string
+  code_checks?: CodeCheck[]
+  behavior?: BehaviorInfo | null
+}> {
   const { data } = await http.post('/code/analyze', payload)
+  return data
+}
+
+export async function getBehavior(): Promise<BehaviorSummary> {
+  const { data } = await http.get('/student/behavior')
+  return data
+}
+
+export async function getChatVerify(qaLogId: number): Promise<{ status: string; code_checks: CodeCheck[] }> {
+  const { data } = await http.get(`/chat/verify/${qaLogId}`)
   return data
 }
 
@@ -242,6 +298,8 @@ export async function askStream(
     citations?: ChatCitation[]
     context?: ChatContextMeta
     temp_plan?: TempPlanMeta | null
+    qa_log_id?: number | null
+    verify_pending?: boolean
   }) => void,
 ): Promise<void> {
   const token = localStorage.getItem('token') || ''
@@ -278,6 +336,8 @@ export async function askStream(
             citations: obj.citations || [],
             context: obj.context || {},
             temp_plan: obj.temp_plan || null,
+            qa_log_id: obj.qa_log_id ?? null,
+            verify_pending: !!obj.verify_pending,
           })
       } catch {
         // 忽略无法解析的分片

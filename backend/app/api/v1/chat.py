@@ -7,11 +7,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.api.deps import get_current_user
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, get_db
+from app.models.course import Course
 from app.models.log import QaLog
 from app.models.user import User
+from app.services.agents import code_verify
 from app.services.agents.graph import graph_app
 from app.services.path_service import get_mastery
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/chat", tags=["AI 答疑"])
 
@@ -62,27 +65,56 @@ def ask(body: AskRequest, user: User = Depends(get_current_user)):
         context_meta = state.get("context_meta") or {}
         temp_plan = state.get("temp_plan") or None
 
-        # 审计日志入库
+        # 审计日志入库（捕获 log_id 供异步验证回写与前端轮询）
+        language_hint = None
         db = SessionLocal()
         try:
-            db.add(
-                QaLog(
-                    user_id=user.id,
-                    question=body.question or body.code,
-                    retrieved_ids=json.dumps(retrieved_ids),
-                    answer=final,
-                    guard_result=guard,
-                    context_meta=json.dumps(context_meta, ensure_ascii=False),
-                )
+            if body.course_id:
+                course = db.get(Course, body.course_id)
+                if course is not None:
+                    language_hint = course.language
+            log = QaLog(
+                user_id=user.id,
+                question=body.question or body.code,
+                retrieved_ids=json.dumps(retrieved_ids),
+                answer=final,
+                guard_result=guard,
+                context_meta=json.dumps(context_meta, ensure_ascii=False),
             )
+            db.add(log)
             db.commit()
+            log_id = log.id
         finally:
             db.close()
 
-        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations, 'context': context_meta, 'temp_plan': temp_plan}, ensure_ascii=False)}\n\n"
+        verify_pending = bool(code_verify.extract_code_blocks(final, language_hint))
+        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations, 'context': context_meta, 'temp_plan': temp_plan, 'qa_log_id': log_id, 'verify_pending': verify_pending}, ensure_ascii=False)}\n\n"
         step = 30
         for i in range(0, len(final), step):
             yield f"data: {json.dumps({'type': 'delta', 'text': final[i:i + step]}, ensure_ascii=False)}\n\n"
+        # 先发送完回答，再提交异步代码沙箱验证（不阻塞 SSE）
+        if verify_pending:
+            code_verify.schedule_chat_verification(log_id, final, language_hint)
         yield "data: [DONE]\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.get("/verify/{qa_log_id}")
+def get_verify_result(qa_log_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """轮询 AI 答疑回答的异步代码沙箱验证结果。"""
+    log = db.get(QaLog, qa_log_id)
+    if log is None:
+        raise HTTPException(404, "问答记录不存在")
+    if log.user_id != user.id:
+        raise HTTPException(403, "无权查看该问答记录")
+    try:
+        meta = json.loads(log.context_meta or "{}")
+    except Exception:  # noqa: BLE001
+        meta = {}
+    checks = meta.get("code_checks")
+    if checks is None:
+        return {"status": "pending", "code_checks": []}
+    return {"status": "done", "code_checks": checks}
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

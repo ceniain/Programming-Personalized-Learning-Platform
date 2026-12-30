@@ -1,5 +1,7 @@
 """代码运行接口：沙箱执行 + Coach 讲解 + AI 错误分析 + 回写 code_runs。"""
 
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -46,6 +48,42 @@ def run(body: RunRequest, user: User = Depends(get_current_user), db: Session = 
     if result.get("stderr") or passed is False:
         feedback = _coach_explain(body.code, result, body.language)
 
+    # V1.13 过程性学习行为分析：对比最近 2 小时内同一用户+题目+语言的上一次运行
+    from app.services.behavior import (
+        behavior_payload,
+        classify_behavior,
+        classify_error,
+        code_diff_span,
+    )
+
+    now = datetime.now()
+    prev = (
+        db.query(CodeRun)
+        .filter(
+            CodeRun.user_id == user.id,
+            CodeRun.exercise_id == body.exercise_id,
+            CodeRun.language == body.language,
+            CodeRun.created_at >= now - timedelta(hours=2),
+        )
+        .order_by(CodeRun.id.desc())
+        .first()
+    )
+    run_seq = (prev.run_seq or 1) + 1 if prev else 1
+    diff_span = code_diff_span(prev.code, body.code) if prev else None
+    elapsed_sec = (now - prev.created_at).total_seconds() if prev and prev.created_at else None
+    error_type = classify_error(
+        result.get("stderr"), bool(result.get("compile_error")), passed, result.get("mode", "free")
+    )
+    passed_flag = None if passed is None else (1 if passed else 0)
+    behavior_type = classify_behavior(
+        run_seq,
+        diff_span,
+        elapsed_sec,
+        error_type,
+        passed_flag,
+        prev_error_type=prev.error_type if prev else None,
+    )
+
     run = CodeRun(
         user_id=user.id,
         exercise_id=body.exercise_id,
@@ -53,13 +91,23 @@ def run(body: RunRequest, user: User = Depends(get_current_user), db: Session = 
         code=body.code,
         stdout=result.get("stdout"),
         stderr=result.get("stderr"),
-        passed=None if passed is None else (1 if passed else 0),
+        passed=passed_flag,
         coach_feedback=feedback,
+        stdin=body.stdin,
+        error_type=error_type,
+        run_seq=run_seq,
+        diff_span=diff_span,
+        elapsed_sec=elapsed_sec,
+        behavior_type=behavior_type,
     )
     db.add(run)
     db.commit()
 
-    return {**result, "coach_feedback": feedback}
+    return {
+        **result,
+        "coach_feedback": feedback,
+        "behavior": behavior_payload(behavior_type, run_seq, diff_span, elapsed_sec),
+    }
 
 
 class AnalyzeRequest(BaseModel):
@@ -79,6 +127,7 @@ def analyze(
 ):
     """AI 错误分析（多智能体链路 Router → Coach → Guardian）：返回原因、修复建议、知识点与链路信息。"""
     from app.services.agents.analyze import analyze_code_error
+    from app.services.behavior import behavior_payload
 
     parts: list[str] = []
     course_id = None
@@ -102,4 +151,21 @@ def analyze(
             parts.append("未通过的测试用例：\n" + "\n".join(lines))
     parts.append("请分析错误原因（或未通过原因）、给出修复思路（不要直接贴完整答案）、并指出相关知识点。")
 
-    return analyze_code_error(code=body.code, question="\n\n".join(parts), course_id=course_id)
+    latest = (
+        db.query(CodeRun)
+        .filter(CodeRun.user_id == user.id)
+        .order_by(CodeRun.id.desc())
+        .first()
+    )
+    behavior_type = latest.behavior_type if latest else None
+    res = analyze_code_error(
+        code=body.code,
+        question="\n\n".join(parts),
+        course_id=course_id,
+        language=body.language,
+        behavior_type=behavior_type,
+    )
+    res["behavior"] = (
+        behavior_payload(behavior_type, latest.run_seq, latest.diff_span, latest.elapsed_sec) if latest else None
+    )
+    return res

@@ -43,32 +43,50 @@ def _keyword_overlap(draft: str, chunks: list[dict]) -> float:
 def guardian(state: AgentState) -> dict:
     draft = state.get("draft_answer", "")
     chunks = state.get("retrieved_chunks", [])
+    guard_result = "passed"
+    guard_reason = ""
 
-    # 无检索片段：Tutor/Coach 已给出降级文本，直接放行
-    if not chunks:
-        return {"guard_result": "passed", "final_answer": draft}
+    if chunks:
+        # 规则预筛：关键词交集为 0 直接拒答，不调 LLM
+        overlap = _keyword_overlap(draft, chunks)
+        if overlap == 0.0:
+            guard_result = "regenerated"
+            guard_reason = f"规则预筛：回答与检索片段关键词交集为 0（overlap={overlap:.2f}），疑似编造"
+        else:
+            kb_text = "\n\n".join(f"[{c['source']}] {c['content']}" for c in chunks)
+            messages = [
+                {"role": "system", "content": GUARDIAN_SYSTEM},
+                {"role": "user", "content": f"课程知识片段：\n{kb_text}\n\n待发布回答：\n{draft}"},
+            ]
+            try:
+                result = llm.chat_json(messages)
+                if not bool(result.get("consistent")):
+                    guard_result = "regenerated"
+                    guard_reason = str(result.get("reason", ""))
+            except Exception as e:  # noqa: BLE001
+                # 判定异常时保守放行，避免流程卡死
+                guard_reason = f"guardian 异常：{e}"
 
-    # 规则预筛：关键词交集为 0 直接拒答，不调 LLM
-    overlap = _keyword_overlap(draft, chunks)
-    if overlap == 0.0:
-        return {
-            "guard_result": "regenerated",
-            "guard_reason": f"规则预筛：回答与检索片段关键词交集为 0（overlap={overlap:.2f}），疑似编造",
-        }
+    # 执行锚定校验：提取回答中的代码块送沙箱验证
+    from app.services.agents import code_verify
 
-    kb_text = "\n\n".join(f"[{c['source']}] {c['content']}" for c in chunks)
-    messages = [
-        {"role": "system", "content": GUARDIAN_SYSTEM},
-        {"role": "user", "content": f"课程知识片段：\n{kb_text}\n\n待发布回答：\n{draft}"},
-    ]
-    try:
-        result = llm.chat_json(messages)
-        consistent = bool(result.get("consistent"))
-        reason = str(result.get("reason", ""))
-    except Exception as e:  # noqa: BLE001
-        # 判定异常时保守放行，避免流程卡死
-        return {"guard_result": "passed", "final_answer": draft, "guard_reason": f"guardian 异常：{e}"}
+    strict = (state.get("verify_mode") or "lenient") == "strict"
+    ver = code_verify.verify_answer(
+        draft,
+        language_hint=state.get("code_language_hint"),
+        strict=strict,
+        budget_sec=5.0,
+    )
+    checks = ver.get("checks") or []
+    annotated = ver.get("text") or draft
+    if ver.get("failed"):
+        reasons = [c.get("message") or c.get("status") for c in checks if c.get("status") == "failed"]
+        guard_result = "regenerated"
+        guard_reason = "沙箱验证失败：" + "；".join(str(r) for r in reasons)[:300]
 
-    if consistent:
-        return {"guard_result": "passed", "final_answer": draft}
-    return {"guard_result": "regenerated", "guard_reason": reason}
+    return {
+        "guard_result": guard_result,
+        "guard_reason": guard_reason,
+        "final_answer": annotated,
+        "code_checks": checks,
+    }

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, SmallInteger, String, Text
+from sqlalchemy import BigInteger, Column, DateTime, Float, SmallInteger, String, Text
 
 from app.db.session import Base
 
@@ -34,4 +34,11 @@ class CodeRun(Base):
     stderr = Column(Text, nullable=True)
     passed = Column(SmallInteger, nullable=True)  # 1 通过 / 0 未通过 / NULL 自由运行
     coach_feedback = Column(Text, nullable=True)
+    # V1.13 过程性学习行为字段
+    stdin = Column(Text, nullable=True)  # 本次自定义输入
+    error_type = Column(String(16), nullable=True)  # syntax / runtime / wrong_answer / passed / free
+    run_seq = Column(SmallInteger, nullable=True, default=1)  # 连续运行序号
+    diff_span = Column(Float, nullable=True)  # 与上一次运行代码的差异比例 0~1
+    elapsed_sec = Column(Float, nullable=True)  # 与上一次运行的间隔秒数
+    behavior_type = Column(String(16), nullable=True)  # initial / normal / syntax / logic / concept / blind
     created_at = Column(DateTime, default=datetime.now)

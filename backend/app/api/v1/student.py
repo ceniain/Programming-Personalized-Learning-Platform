@@ -162,6 +162,14 @@ def get_path(course_id: int, user: User = Depends(get_current_user), db: Session
     ]
 
 
+@router.get("/behavior")
+def get_behavior(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """学习行为诊断：最新卡壳类型、各类型次数统计与最近运行记录。"""
+    from app.services.behavior import summarize_behavior
+
+    return summarize_behavior(db, user.id)
+
+
 @router.get("/knowledge/{kp_id}")
 def get_knowledge(kp_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """知识点详情：名称、讲解摘要、难度与当前掌握度。"""

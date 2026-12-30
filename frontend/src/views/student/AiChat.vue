@@ -43,6 +43,18 @@
         </div>
         <div v-else class="cite-empty">未检索到课程资料片段</div>
       </div>
+      <div v-if="m.meta?.verify_pending" class="verify-line">代码沙箱验证中…</div>
+      <div v-else-if="m.meta?.code_checks?.length" class="verify-line">
+        <el-tag
+          v-for="(c, ci) in m.meta.code_checks"
+          :key="ci"
+          size="small"
+          :type="checkTagType(c.status)"
+          effect="plain"
+        >
+          {{ checkLabel(c) }}
+        </el-tag>
+      </div>
       <!-- 对话式临时学习计划卡片（V1.12） -->
       <div v-if="m.meta?.temp_plan" class="temp-plan">
         <div class="tp-head">
@@ -86,7 +98,16 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { listCourses, askStream, importTempPlan, type Course, type TempPlanItem, type TempPlanMeta } from '../../api/student'
+import {
+  listCourses,
+  askStream,
+  importTempPlan,
+  getChatVerify,
+  type CodeCheck,
+  type Course,
+  type TempPlanItem,
+  type TempPlanMeta,
+} from '../../api/student'
 
 const route = useRoute()
 const courses = ref<Course[]>([])
@@ -109,10 +130,47 @@ interface ChatMeta {
     truncated?: boolean
   }
   temp_plan?: TempPlanMeta | null
+  qa_log_id?: number | null
+  verify_pending?: boolean
+  code_checks?: CodeCheck[]
 }
 const messages = ref<{ role: string; content: string; meta?: ChatMeta }[]>([])
 const importingId = ref<number | null>(null)
 const importedIds = ref<number[]>([])
+
+function checkTagType(status: string) {
+  if (status === 'failed') return 'danger'
+  if (status === 'passed' || status === 'syntax_ok') return 'success'
+  return 'info'
+}
+function checkLabel(c: CodeCheck) {
+  const lang = { python: 'Python', c: 'C', cpp: 'C++' }[c.language] || c.language
+  if (c.status === 'passed') return `${lang} 沙箱验证通过`
+  if (c.status === 'syntax_ok') return `${lang} 语法检查通过（片段未运行）`
+  if (c.status === 'failed') return `${lang} 未通过：${(c.message || '').slice(0, 24)}`
+  if (c.status === 'busy') return '验证服务繁忙，已跳过'
+  if (c.status === 'timeout') return '验证超时，已跳过'
+  return `${lang} 已跳过：${(c.message || '').slice(0, 20)}`
+}
+
+async function pollVerify(target: { meta?: ChatMeta }, qaLogId: number) {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 800))
+    try {
+      const res = await getChatVerify(qaLogId)
+      if (res.status === 'done') {
+        if (target.meta) {
+          target.meta.code_checks = res.code_checks
+          target.meta.verify_pending = false
+        }
+        return
+      }
+    } catch {
+      break
+    }
+  }
+  if (target.meta) target.meta.verify_pending = false
+}
 
 function groupPlan(items: TempPlanItem[]) {
   const groups: { day: number; items: TempPlanItem[] }[] = []
@@ -190,6 +248,7 @@ async function send() {
   messages.value.push({ role: 'user', content: q })
   const assistant: { role: string; content: string; meta?: ChatMeta } = { role: 'assistant', content: '' }
   messages.value.push(assistant)
+  const idx = messages.value.length - 1
   streaming.value = true
   try {
     await askStream(
@@ -205,6 +264,11 @@ async function send() {
         scrollBottom()
       },
     )
+    // 先展示回答，再异步轮询代码沙箱验证结果
+    const target = messages.value[idx]
+    if (target?.meta?.verify_pending && target.meta.qa_log_id) {
+      pollVerify(target, target.meta.qa_log_id)
+    }
   } catch (e: any) {
     assistant.content = '请求失败：' + e.message
   } finally {
@@ -350,6 +414,14 @@ async function send() {
 .cite-empty {
   margin-top: 4px;
   color: #bbb;
+}
+.verify-line {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #909399;
 }
 .temp-plan {
   margin-top: 8px;

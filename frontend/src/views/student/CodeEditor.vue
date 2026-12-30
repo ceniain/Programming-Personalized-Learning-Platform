@@ -149,6 +149,20 @@
       </div>
     </el-card>
 
+    <!-- V1.13 学习行为诊断（基于连续运行记录） -->
+    <el-card v-if="result?.behavior" class="behavior-card">
+      <template #header>
+        <b>学习行为诊断</b>
+      </template>
+      <div class="behavior-row">
+        <el-tag :type="behaviorTagType(result.behavior.type)">{{ result.behavior.label }}</el-tag>
+        <span v-if="result.behavior.run_seq">连续第 {{ result.behavior.run_seq }} 次运行</span>
+        <span v-if="result.behavior.diff_span != null">代码改动跨度 {{ Math.round(result.behavior.diff_span * 100) }}%</span>
+        <span v-if="result.behavior.elapsed_sec != null">距上次 {{ result.behavior.elapsed_sec }} 秒</span>
+      </div>
+      <div class="behavior-advice">建议：{{ result.behavior.advice }}</div>
+    </el-card>
+
     <AiAssistant ref="assistantRef" :context="assistantContext" :ready="!!result" />
 
     <!-- 参考代码弹窗（通过后可见） -->
@@ -251,6 +265,14 @@ const myMessages = ref<StudentMessage[]>([])
 const refSolutions = ref<ReferenceSolution[]>([])
 const referenceCount = ref(0)
 const refDialog = reactive({ visible: false })
+
+function behaviorTagType(type: string) {
+  return (
+    { syntax: 'danger', logic: 'warning', concept: 'primary', blind: 'danger', normal: 'success', initial: 'info' }[
+      type
+    ] || 'info'
+  )
+}
 
 function copyCode(code: string) {
   navigator.clipboard?.writeText(code).then(
@@ -598,6 +620,22 @@ onBeforeUnmount(() => {
   color: #f56c6c;
   font-size: 12px;
   white-space: pre-wrap;
+}
+.behavior-card {
+  margin-top: 12px;
+}
+.behavior-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #606266;
+}
+.behavior-advice {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #303133;
 }
 .stdout {
   color: #333;

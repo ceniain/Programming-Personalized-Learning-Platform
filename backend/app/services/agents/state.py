@@ -18,3 +18,7 @@ class AgentState(TypedDict, total=False):
     guard_reason: str      # 拒绝原因
     regenerate_count: int  # 重生成次数
     final_answer: str      # 最终发布回答
+    code_language_hint: str | None  # 代码块语言提示（用于沙箱验证）
+    verify_mode: str       # 代码验证模式：strict（同步严格）/ lenient（宽松只标注）
+    code_checks: list      # 代码沙箱验证结果列表
+    behavior_type: str | None  # 当前学习行为卡壳类型

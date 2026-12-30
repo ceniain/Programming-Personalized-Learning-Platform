@@ -45,6 +45,44 @@
     </el-card>
 
     <el-card class="mt">
+      <template #header><b>学习行为诊断</b></template>
+      <template v-if="behavior?.latest">
+        <div class="stat">
+          最近卡壳类型：
+          <el-tag :type="behaviorTagType(behavior.latest.behavior?.type || behavior.latest.behavior_type)">
+            {{ behavior.latest.behavior?.label || behavior.latest.behavior_label }}
+          </el-tag>
+          <span v-if="behavior.latest.run_seq" class="behavior-sub">连续第 {{ behavior.latest.run_seq }} 次运行</span>
+          <span v-if="behavior.latest.diff_span != null" class="behavior-sub">
+            代码改动 {{ Math.round(behavior.latest.diff_span * 100) }}%
+          </span>
+        </div>
+        <div class="behavior-advice">建议：{{ behavior.latest.behavior?.advice || behavior.latest.advice }}</div>
+        <div class="behavior-stats">
+          <el-tag v-for="s in behavior.stats" :key="s.type" size="small" effect="plain" :type="behaviorTagType(s.type)">
+            {{ s.label }} {{ s.count }}
+          </el-tag>
+        </div>
+        <el-table :data="behavior.recent" size="small" style="margin-top: 10px">
+          <el-table-column prop="created_at" label="时间" width="180" />
+          <el-table-column prop="language" label="语言" width="90" />
+          <el-table-column label="诊断" width="120">
+            <template #default="{ row }">
+              <el-tag size="small" :type="behaviorTagType(row.behavior_type)">{{ row.behavior_label }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="run_seq" label="连续运行" width="90" />
+          <el-table-column label="改动跨度" width="100">
+            <template #default="{ row }">
+              {{ row.diff_span != null ? Math.round(row.diff_span * 100) + '%' : '-' }}
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+      <el-empty v-else description="暂无运行记录，去在线 IDE 运行代码后生成诊断" />
+    </el-card>
+
+    <el-card class="mt">
       <template #header><b>错题本</b></template>
       <el-empty v-if="!profile?.mistakes?.length" description="暂无错题" />
       <el-collapse v-else>
@@ -60,9 +98,18 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as echarts from 'echarts'
-import { listCourses, getGraph, getProfile, type ProfileData } from '../../api/student'
+import { listCourses, getGraph, getProfile, getBehavior, type BehaviorSummary, type ProfileData } from '../../api/student'
 
 const profile = ref<ProfileData | null>(null)
+const behavior = ref<BehaviorSummary | null>(null)
+
+function behaviorTagType(type?: string) {
+  return (
+    { syntax: 'danger', logic: 'warning', concept: 'primary', blind: 'danger', normal: 'success', initial: 'info' }[
+      type || ''
+    ] || 'info'
+  )
+}
 const enrolledCourses = ref<{ id: number; name: string }[]>([])
 const kpList = ref<{ name: string; mastery: number }[]>([])
 const radarRef = ref<HTMLDivElement>()
@@ -74,6 +121,11 @@ function colorOf(m: number) {
 
 onMounted(async () => {
   profile.value = await getProfile()
+  try {
+    behavior.value = await getBehavior()
+  } catch {
+    behavior.value = null
+  }
   const courses = await listCourses()
   enrolledCourses.value = courses.filter((c) => c.enrolled).map((c) => ({ id: c.id, name: c.name }))
 
@@ -145,6 +197,21 @@ onBeforeUnmount(() => {
 }
 .empty {
   color: #bbb;
+}
+.behavior-sub {
+  margin-left: 10px;
+  font-size: 12px;
+  color: #909399;
+}
+.behavior-advice {
+  margin: 8px 0;
+  font-size: 13px;
+  color: #303133;
+}
+.behavior-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .code,
 .err {
