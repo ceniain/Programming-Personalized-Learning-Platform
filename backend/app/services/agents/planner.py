@@ -56,25 +56,64 @@ def _status_hint(status: str) -> str:
 
 
 def planner(state: AgentState) -> dict:
-    """LangGraph 节点：intent=path 时调用。读真实 BKT 掌握度，输出个性化路径文案。"""
+    """LangGraph 节点：intent=path 时调用。读真实 BKT 掌握度；
+    若问题包含考试/时间约束（如“下周考数组和链表，每天 1 小时”），生成可导入的临时学习计划。"""
+    from app.services.agents.context import build_context
+    from app.services.agents.study_plan import generate_and_save_plan
+
     course_id = state.get("course_id")
     if not course_id:
         return {"final_answer": "请先选择课程方向。", "guard_result": "passed"}
 
     mastery = state.get("mastery") or {}
-    if not mastery and state.get("user_id"):
-        db = SessionLocal()
-        try:
+    db = SessionLocal()
+    temp_plan_out: dict | None = None
+    try:
+        if not mastery and state.get("user_id"):
             mastery = get_mastery(db, int(state["user_id"]))
-        finally:
-            db.close()
+        if state.get("user_id"):
+            try:
+                tp, plan, cons = generate_and_save_plan(
+                    db,
+                    int(state["user_id"]),
+                    int(course_id),
+                    state.get("question", ""),
+                    mastery,
+                )
+                temp_plan_out = {
+                    "id": tp.id,
+                    "title": tp.title,
+                    "days": tp.days,
+                    "daily_minutes": tp.daily_minutes,
+                    "summary": plan["summary"],
+                    "items": plan["items"],
+                    "status": tp.status,
+                    "source": cons["source"],
+                }
+            except Exception:
+                temp_plan_out = None
+    finally:
+        db.close()
 
-    nodes = build_path(course_id, mastery)
-    lines = [
-        f"{i+1}. {n['name']}（掌握度 {n['mastery']}%）→ {_status_hint(n['status'])}"
-        for i, n in enumerate(nodes)
-    ]
-    from app.services.agents.context import build_context
+    if temp_plan_out:
+        lines = [f"【{temp_plan_out['title']}】{temp_plan_out['summary']}"]
+        last_day = None
+        for it in temp_plan_out["items"]:
+            if it["day"] != last_day:
+                last_day = it["day"]
+                lines.append(f"第 {last_day} 天：")
+            lines.append(
+                f"  - {it['kp_name']}（{it['minutes']} 分钟，{it['task']}）— {it['reason']}"
+            )
+        lines.append("\n可点击下方「临时学习计划」卡片中的「导入为我的学习路径」，按该顺序覆盖你的学习路径。")
+        final_answer = "已为你生成对话式临时学习计划：\n" + "\n".join(lines)
+    else:
+        nodes = build_path(course_id, mastery)
+        lines = [
+            f"{i+1}. {n['name']}（掌握度 {n['mastery']}%）→ {_status_hint(n['status'])}"
+            for i, n in enumerate(nodes)
+        ]
+        final_answer = "已生成学习路径（基于你的测评掌握度）：\n" + "\n".join(lines)
 
     _sections, meta = build_context(
         question=state.get("question", ""),
@@ -82,8 +121,11 @@ def planner(state: AgentState) -> dict:
         course_id=course_id,
         history=state.get("history"),
     )
-    return {
-        "final_answer": "已生成学习路径（基于你的测评掌握度）：\n" + "\n".join(lines),
+    result = {
+        "final_answer": final_answer,
         "guard_result": "passed",
         "context_meta": meta,
     }
+    if temp_plan_out:
+        result["temp_plan"] = temp_plan_out
+    return result

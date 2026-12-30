@@ -146,6 +146,11 @@ export interface QuestionDetail {
   reference_solutions?: ReferenceSolution[] | null
 }
 
+export async function importTempPlan(planId: number) {
+  const { data } = await http.post(`/student/temp-plans/${planId}/import`)
+  return data as { ok: boolean; plan_id: number; title: string; node_count: number; imported_kps: number[] }
+}
+
 export async function getQuestionDetail(questionId: number): Promise<QuestionDetail> {
   const { data } = await http.get(`/student/question/${questionId}`)
   return data
@@ -205,12 +210,39 @@ export interface ChatContextMeta {
   truncated?: boolean
 }
 
+export interface TempPlanItem {
+  day: number
+  kp_id: number | null
+  kp_name: string
+  minutes: number
+  task: string
+  mastery: number | null
+  reason: string
+}
+
+export interface TempPlanMeta {
+  id: number
+  title: string
+  days: number
+  daily_minutes: number
+  summary: string
+  items: TempPlanItem[]
+  status: string
+  source?: string
+}
+
 export async function askStream(
   question: string,
   courseId: number | null,
   history: { q: string; a: string }[],
   onDelta: (text: string) => void,
-  onMeta: (meta: { guard: string; sources: number; citations?: ChatCitation[]; context?: ChatContextMeta }) => void,
+  onMeta: (meta: {
+    guard: string
+    sources: number
+    citations?: ChatCitation[]
+    context?: ChatContextMeta
+    temp_plan?: TempPlanMeta | null
+  }) => void,
 ): Promise<void> {
   const token = localStorage.getItem('token') || ''
   const res = await fetch('/api/v1/chat/ask', {
@@ -239,7 +271,14 @@ export async function askStream(
       try {
         const obj = JSON.parse(payload)
         if (obj.type === 'delta') onDelta(obj.text)
-        else if (obj.type === 'meta') onMeta({ guard: obj.guard, sources: obj.sources, citations: obj.citations || [], context: obj.context || {} })
+        else if (obj.type === 'meta')
+          onMeta({
+            guard: obj.guard,
+            sources: obj.sources,
+            citations: obj.citations || [],
+            context: obj.context || {},
+            temp_plan: obj.temp_plan || null,
+          })
       } catch {
         // 忽略无法解析的分片
       }

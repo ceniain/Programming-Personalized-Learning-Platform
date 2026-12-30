@@ -29,6 +29,34 @@
         </div>
         <div v-else class="cite-empty">未检索到课程资料片段</div>
       </div>
+      <!-- 对话式临时学习计划卡片（V1.12） -->
+      <div v-if="m.meta?.temp_plan" class="temp-plan">
+        <div class="tp-head">
+          <div>
+            <b>{{ m.meta.temp_plan.title }}</b>
+            <div class="tp-summary">{{ m.meta.temp_plan.summary }}</div>
+          </div>
+          <el-button
+            size="small"
+            type="primary"
+            :loading="importingId === m.meta.temp_plan.id"
+            :disabled="importedIds.includes(m.meta.temp_plan.id) || m.meta.temp_plan.status === 'imported'"
+            @click="doImport(m.meta.temp_plan)"
+          >
+            {{ importedIds.includes(m.meta.temp_plan.id) || m.meta.temp_plan.status === 'imported' ? '已导入学习路径' : '导入为我的学习路径' }}
+          </el-button>
+        </div>
+        <div v-for="g in groupPlan(m.meta.temp_plan.items)" :key="g.day" class="tp-day">
+          <div class="tp-day-title">第 {{ g.day }} 天</div>
+          <div v-for="(it, ii) in g.items" :key="ii" class="tp-item">
+            <el-tag size="small" :type="it.task === '复习' ? 'warning' : 'success'" effect="plain">{{ it.task }}</el-tag>
+            <span class="tp-kp">{{ it.kp_name }}</span>
+            <span class="tp-min">{{ it.minutes }} 分钟</span>
+            <span class="tp-reason">{{ it.reason }}</span>
+          </div>
+        </div>
+        <div class="tp-tip">导入后将以该计划顺序覆盖当前课程的学习路径（保留已有掌握度与复习记录）。</div>
+      </div>
       </div>
       <div v-if="streaming" class="msg assistant"><div class="bubble">思考中...</div></div>
     </div>
@@ -44,7 +72,7 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { listCourses, askStream, type Course } from '../../api/student'
+import { listCourses, askStream, importTempPlan, type Course, type TempPlanItem, type TempPlanMeta } from '../../api/student'
 
 const route = useRoute()
 const courses = ref<Course[]>([])
@@ -66,8 +94,38 @@ interface ChatMeta {
     chars_budget?: number
     truncated?: boolean
   }
+  temp_plan?: TempPlanMeta | null
 }
 const messages = ref<{ role: string; content: string; meta?: ChatMeta }[]>([])
+const importingId = ref<number | null>(null)
+const importedIds = ref<number[]>([])
+
+function groupPlan(items: TempPlanItem[]) {
+  const groups: { day: number; items: TempPlanItem[] }[] = []
+  for (const it of items || []) {
+    let g = groups.find((x) => x.day === it.day)
+    if (!g) {
+      g = { day: it.day, items: [] }
+      groups.push(g)
+    }
+    g.items.push(it)
+  }
+  return groups
+}
+
+async function doImport(plan: TempPlanMeta) {
+  importingId.value = plan.id
+  try {
+    const res = await importTempPlan(plan.id)
+    importedIds.value.push(plan.id)
+    plan.status = 'imported'
+    ElMessage.success(`已导入学习路径（共 ${res.node_count} 个知识点节点），可前往「学习路径」查看`)
+  } catch (e: any) {
+    ElMessage.error(e.response?.data?.detail || e.message)
+  } finally {
+    importingId.value = null
+  }
+}
 const input = ref('')
 const streaming = ref(false)
 const msgRef = ref<HTMLDivElement>()
@@ -210,6 +268,60 @@ async function send() {
 .cite-empty {
   margin-top: 4px;
   color: #bbb;
+}
+.temp-plan {
+  margin-top: 8px;
+  max-width: 72%;
+  border: 1px solid #d9ecff;
+  background: #f4f9ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #303133;
+}
+.tp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.tp-summary {
+  font-size: 12px;
+  color: #606266;
+  margin-top: 2px;
+}
+.tp-day {
+  border-top: 1px dashed #d9ecff;
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.tp-day-title {
+  font-weight: 600;
+  color: #409eff;
+  margin-bottom: 4px;
+}
+.tp-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  line-height: 1.8;
+}
+.tp-kp {
+  font-weight: 500;
+}
+.tp-min {
+  color: #e6a23c;
+}
+.tp-reason {
+  color: #909399;
+  font-size: 12px;
+}
+.tp-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #909399;
 }
 .input-row {
   display: flex;

@@ -466,3 +466,83 @@ def list_my_messages(user: User = Depends(get_current_user), db: Session = Depen
 
     ms = db.query(Message).filter(Message.student_id == user.id).order_by(Message.id.desc()).limit(100).all()
     return [_message_out(m, db) for m in ms]
+
+
+# ==================== 对话式学习计划导入（V1.12） ====================
+
+@router.post("/temp-plans/{plan_id}/import")
+def import_temp_plan(plan_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """把对话生成的临时计划导入为当前课程学习路径：按计划顺序覆盖 path_nodes 顺序。
+
+    计划涉及的知识点（含前置）排在最前，其余课程知识点按拓扑序排在后面；
+    已有节点的 SM-2 复习数据（ease/interval/next_review_at）保留，新节点按掌握度初始化状态。
+    """
+    from app.models.temp_plan import TempPlan
+    from app.services.agents.path_utils import REMEDIAL_THRESHOLD, topological_sort
+
+    tp = db.get(TempPlan, plan_id)
+    if tp is None:
+        raise HTTPException(404, "临时计划不存在")
+    if tp.user_id != user.id:
+        raise HTTPException(403, "无权导入他人的学习计划")
+
+    plan = json.loads(tp.plan_json) if tp.plan_json else {}
+    ordered_ids: list[int] = []
+    for it in plan.get("items", []):
+        kid = it.get("kp_id")
+        if kid and kid not in ordered_ids:
+            ordered_ids.append(kid)
+
+    course_id = tp.course_id
+    kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
+    kp_ids = [k.id for k in kps]
+    valid_ordered = [kid for kid in ordered_ids if kid in set(kp_ids)]
+    rels = (
+        db.query(KnowledgeRelation)
+        .filter(KnowledgeRelation.from_kp_id.in_(kp_ids), KnowledgeRelation.to_kp_id.in_(kp_ids))
+        .all()
+    )
+    edges = [(r.from_kp_id, r.to_kp_id) for r in rels]
+    topo = topological_sort(kp_ids, edges)
+    remaining = [kid for kid in topo if kid not in set(valid_ordered)]
+    final_order = valid_ordered + remaining
+
+    path = db.query(LearningPath).filter(LearningPath.user_id == user.id, LearningPath.course_id == course_id).first()
+    if path is None:
+        path = LearningPath(user_id=user.id, course_id=course_id)
+        db.add(path)
+        db.flush()
+    old_nodes = db.query(PathNode).filter(PathNode.path_id == path.id).all()
+    old_map = {n.kp_id: n for n in old_nodes}
+    mastery = get_mastery(db, user.id)
+
+    db.query(PathNode).filter(PathNode.path_id == path.id).delete()
+    for sort, kid in enumerate(final_order):
+        m = mastery.get(str(kid), 0)
+        status = "mastered" if m >= MASTERED_THRESHOLD else ("learning" if m >= REMEDIAL_THRESHOLD else "pending")
+        old = old_map.get(kid)
+        if old is not None:
+            db.add(
+                PathNode(
+                    path_id=path.id,
+                    kp_id=kid,
+                    status=status,
+                    sort=sort,
+                    ease_factor=old.ease_factor,
+                    interval_days=old.interval_days,
+                    next_review_at=old.next_review_at,
+                )
+            )
+        else:
+            db.add(PathNode(path_id=path.id, kp_id=kid, status=status, sort=sort))
+    tp.status = "imported"
+    db.commit()
+    return {
+        "ok": True,
+        "plan_id": tp.id,
+        "title": tp.title,
+        "path_id": path.id,
+        "node_count": len(final_order),
+        "order": final_order,
+        "imported_kps": valid_ordered,
+    }

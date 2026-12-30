@@ -7,6 +7,7 @@ from app.models.question import Question
 from app.models.user import User
 from app.models.answer import AnswerRecord
 from app.models.message import Message
+from app.models.temp_plan import TempPlan
 
 __all__ = [
     "User",
@@ -26,4 +27,5 @@ __all__ = [
     "Question",
     "AnswerRecord",
     "Message",
+    "TempPlan",
 ]
