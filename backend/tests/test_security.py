@@ -178,6 +178,58 @@ def test_detect_suspicious_code():
     assert any("os.system" in f for f in flags)
 
 
+def test_unauthenticated_returns_401():
+    c = TestClient(app)
+    assert c.get("/api/v1/auth/me").status_code == 401
+    assert c.get("/api/v1/student/courses").status_code == 401
+    assert c.get("/api/v1/admin/users").status_code == 401
+
+
+def test_student_cannot_access_admin():
+    headers = _bearer("sec_stu")
+    r = TestClient(app).get("/api/v1/admin/users", headers=headers)
+    assert r.status_code == 403, r.text
+
+
+def test_admin_reset_rejects_weak_password():
+    headers = _admin_headers()
+    c = TestClient(app)
+    users = c.get("/api/v1/admin/users", headers=headers).json()
+    target = next((u for u in users if u["role"] == "student"), None)
+    assert target is not None
+    r = c.post(f"/api/v1/admin/users/{target['id']}/reset-password", json={"password": "123456"}, headers=headers)
+    assert r.status_code == 422, r.text
+
+
+def test_admin_toggle_revokes_token_and_writes_audit():
+    from app.db.session import SessionLocal
+    from app.models.audit import AuditLog
+
+    c = TestClient(app)
+    email = _email("sec_toggle")
+    r = c.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
+    user_id = r.json()["user"]["id"]
+    old_token = r.json()["access_token"]
+    admin = _admin_headers()
+    r = c.post(f"/api/v1/admin/users/{user_id}/toggle", headers=admin)
+    assert r.status_code == 200, r.text
+    # 被禁用后旧令牌失效
+    r = TestClient(app).get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_token}"})
+    assert r.status_code == 401, r.text
+    # 审计日志写入
+    db = SessionLocal()
+    try:
+        log = (
+            db.query(AuditLog)
+            .filter(AuditLog.action == "admin_toggle_user", AuditLog.target_id == user_id)
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        assert log is not None
+    finally:
+        db.close()
+
+
 def test_code_run_rate_limit(monkeypatch):
     from app.core.config import settings
 
