@@ -3,7 +3,7 @@
     <div class="head">
       <div>
         <h2 class="page-title">知识图谱</h2>
-        <div class="sub">节点颜色表示掌握度（绿色 ≥90 / 橙色 30~89 / 灰色 &lt;30），大小与掌握度正相关；<b>点击任意节点即可进入该知识点的学习界面</b>。</div>
+        <div class="sub">节点颜色表示掌握度（深薄荷 ≥90 / 浅薄荷 30~89 / 奶粉色 &lt;30），大小与掌握度正相关；<b>点击任意节点即可进入该知识点的学习界面</b>。</div>
       </div>
       <el-button @click="$router.push(`/student/path/${courseId}`)">查看学习路径</el-button>
     </div>
@@ -27,6 +27,12 @@ function sizeOf(m: number) {
   return 20 + m
 }
 
+function nodeStyle(m: number) {
+  if (m >= 90) return { color: '#3f7c6a', borderColor: '#2f6b5a', borderWidth: 1.5 }
+  if (m >= 30) return { color: '#a7c9be', borderColor: '#6fa495', borderWidth: 1.5 }
+  return { color: '#fdd3d5', borderColor: '#c98b90', borderWidth: 1.5 }
+}
+
 function openKp(kpId: number, name: string) {
   router.push({ path: `/student/learn/${kpId}`, query: { kp_id: String(kpId), name } })
 }
@@ -46,17 +52,21 @@ onMounted(async () => {
         type: 'graph',
         layout: 'force',
         roam: true,
-        label: { show: true, position: 'right' },
+        label: { show: true, position: 'right', color: '#4a3b36' },
         data: graph.nodes.map((n) => ({
           id: String(n.id),
           name: n.name,
           value: n.mastery,
           symbolSize: sizeOf(n.mastery),
-          itemStyle: { color: n.mastery >= 90 ? '#3f7c6a' : n.mastery >= 30 ? '#b07a3c' : '#b3a29a' },
+          itemStyle: nodeStyle(n.mastery),
         })),
-        links: graph.edges.map((e) => ({ source: String(e.from), target: String(e.to) })),
+        links: graph.edges.map((e) => ({
+          source: String(e.from),
+          target: String(e.to),
+          lineStyle: { color: '#cfe3db', width: 1.4 },
+        })),
         force: { repulsion: 260, edgeLength: 120 },
-        emphasis: { focus: 'adjacency' },
+        emphasis: { focus: 'adjacency', itemStyle: { borderColor: '#775c55', borderWidth: 2 } },
       },
     ],
   })

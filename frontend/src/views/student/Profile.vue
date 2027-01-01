@@ -116,7 +116,7 @@ const radarRef = ref<HTMLDivElement>()
 let radar: echarts.ECharts | null = null
 
 function colorOf(m: number) {
-  return m >= 90 ? '#3f7c6a' : m >= 30 ? '#b07a3c' : '#b3a29a'
+  return m >= 90 ? '#3f7c6a' : m >= 30 ? '#6fa495' : '#d98b92'
 }
 
 onMounted(async () => {

@@ -57,8 +57,8 @@ function statusType(s: string) {
 
 function masteryColor(m: number) {
   if (m >= 90) return '#3f7c6a'
-  if (m >= 60) return '#b07a3c'
-  return '#b4575d'
+  if (m >= 60) return '#6fa495'
+  return '#d98b92'
 }
 
 function go(n: PathNode) {
