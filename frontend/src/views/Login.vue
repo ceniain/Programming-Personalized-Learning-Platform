@@ -1,76 +1,77 @@
 <template>
   <div class="login-page">
-    <section class="brand-panel">
-      <div class="brand-top">
-        <span class="brand-mark">学</span>
-        <span class="brand-name">编程个性化学习平台</span>
-      </div>
+    <div class="login-shell">
+      <section class="brand-panel">
+        <div class="brand-top">
+          <span class="brand-badge">学</span>
+          <span class="brand-name">编程个性化学习平台</span>
+        </div>
 
-      <div class="brand-main">
-        <h1 class="brand-title">
-          什么都不重要，<br />
-          只要你有一颗<em>变好的心</em>
+        <h1 class="brand-slogan">
+          什么都不重要，
+          <br />
+          只要你有一颗变好的心
         </h1>
-        <p class="brand-desc">基于多智能体与 RAG 的编程学习空间：知识追踪、个性化路径、课程问答与代码沙箱，陪你按自己的节奏慢慢变强。</p>
 
-        <ul class="feature-list">
-          <li>BKT 知识追踪</li>
-          <li>RAG 课程答疑</li>
-          <li>SM-2 智能复习</li>
-          <li>多智能体协作</li>
-        </ul>
-      </div>
-
-      <div class="brand-foot">
-        <span class="foot-label">PERSONALIZED LEARNING</span>
-        <span class="foot-square"></span>
-      </div>
-    </section>
-
-    <section class="form-panel">
-      <div class="form-wrap">
-        <div class="card-kicker">WELCOME BACK</div>
-        <h2 class="title">{{ mode === 'login' ? '欢迎回来' : '创建学习账号' }}</h2>
-        <p class="subtitle">
-          {{ mode === 'login' ? '登录后继续你的学习路径' : '注册后选择方向，开启个性化学习' }}
-        </p>
-
-        <el-tabs v-model="mode" class="login-tabs">
-          <el-tab-pane label="登录" name="login" />
-          <el-tab-pane label="注册" name="register" />
-        </el-tabs>
-
-        <el-form @submit.prevent="onSubmit">
-          <div class="field-label">邮箱</div>
-          <el-form-item>
-            <el-input
-              v-model="email"
-              size="large"
-              placeholder="请输入邮箱"
-              autocomplete="username"
-              @keyup.enter="onSubmit"
+        <div class="route-block">
+          <div class="route-title">学习过程</div>
+          <svg class="learning-route" viewBox="0 0 480 280" role="img" aria-label="学习过程路径">
+            <polyline
+              class="route-line"
+              points="36,238 118,176 196,210 290,112 370,148 444,58"
+              fill="none"
+              stroke="#775c55"
+              stroke-width="2"
             />
-          </el-form-item>
-          <div class="field-label">密码</div>
-          <el-form-item>
-            <el-input
-              v-model="password"
-              size="large"
-              type="password"
-              placeholder="密码（至少 6 位）"
-              show-password
-              autocomplete="current-password"
-              @keyup.enter="onSubmit"
-            />
-          </el-form-item>
-          <el-button type="primary" size="large" class="submit" :loading="submitting" @click="onSubmit">
-            {{ mode === 'login' ? '登录' : '注册' }}
-          </el-button>
-        </el-form>
+            <g v-for="(s, i) in steps" :key="s.label">
+              <circle :cx="s.x" :cy="s.y" r="7" :fill="i % 2 === 0 ? '#d5eae3' : '#fdd3d5'" stroke="#3f7c6a" stroke-width="2" />
+              <text :x="s.lx" :y="s.ly" :text-anchor="s.anchor" class="route-label">{{ s.label }}</text>
+            </g>
+          </svg>
+        </div>
+      </section>
 
-        <div class="form-tip">演示账号：demo@example.com / 123456</div>
-      </div>
-    </section>
+      <section class="form-panel">
+        <el-card class="login-card" shadow="never">
+          <h2 class="title">{{ mode === 'login' ? '账号登录' : '创建账号' }}</h2>
+
+          <el-tabs v-model="mode" class="login-tabs">
+            <el-tab-pane label="登录" name="login" />
+            <el-tab-pane label="注册" name="register" />
+          </el-tabs>
+
+          <el-form @submit.prevent="onSubmit">
+            <div class="field-label">邮箱</div>
+            <el-form-item>
+              <el-input
+                v-model="email"
+                size="large"
+                placeholder="请输入邮箱"
+                autocomplete="username"
+                @keyup.enter="onSubmit"
+              />
+            </el-form-item>
+            <div class="field-label">密码</div>
+            <el-form-item>
+              <el-input
+                v-model="password"
+                size="large"
+                type="password"
+                placeholder="密码（至少 6 位）"
+                show-password
+                autocomplete="current-password"
+                @keyup.enter="onSubmit"
+              />
+            </el-form-item>
+            <el-button type="primary" size="large" class="submit" :loading="submitting" @click="onSubmit">
+              {{ mode === 'login' ? '登录' : '注册' }}
+            </el-button>
+          </el-form>
+
+          <div class="form-tip">演示账号：demo@example.com / 123456</div>
+        </el-card>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -87,6 +88,15 @@ const password = ref('')
 const submitting = ref(false)
 const router = useRouter()
 const store = useUserStore()
+
+const steps = [
+  { x: 36, y: 238, lx: 30, ly: 264, anchor: 'start', label: '01 选择方向' },
+  { x: 118, y: 176, lx: 110, ly: 202, anchor: 'start', label: '02 入学测评' },
+  { x: 196, y: 210, lx: 188, ly: 236, anchor: 'start', label: '03 生成路径' },
+  { x: 290, y: 112, lx: 284, ly: 88, anchor: 'start', label: '04 知识点学习' },
+  { x: 370, y: 148, lx: 364, ly: 174, anchor: 'start', label: '05 在线 IDE / 刷题' },
+  { x: 444, y: 58, lx: 432, ly: 38, anchor: 'end', label: '06 复习与画像' },
+]
 
 async function onSubmit() {
   if (submitting.value) return
@@ -111,144 +121,109 @@ async function onSubmit() {
 <style scoped>
 .login-page {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: 0.92fr 1.08fr;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
   background: var(--cream, #f8f4e9);
 }
 
-.brand-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 48px 56px 40px;
-  background: var(--mint, #d5eae3);
-  border-right: 1px solid rgba(119, 92, 85, 0.12);
-  overflow: hidden;
-}
-.brand-panel::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 34%;
-  height: 4px;
-  background: var(--pink, #fdd3d5);
+.login-shell {
+  width: min(1000px, 100%);
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 0;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: 6px;
+  background: var(--surface, #fffdf8);
 }
 
+.brand-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 38px 34px 26px;
+  background: var(--mint-soft, #eef7f3);
+  border-right: 1px solid var(--border, #e6ddd0);
+  border-radius: 6px 0 0 6px;
+}
 .brand-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
+  margin-bottom: 30px;
 }
-.brand-mark {
-  color: var(--brown, #775c55);
-  font-size: 20px;
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 4px;
+  background: var(--brown, #775c55);
+  color: var(--cream, #f8f4e9);
+  font-size: 16px;
   font-weight: 700;
 }
 .brand-name {
   font-size: 14px;
   font-weight: 600;
   color: var(--brown, #775c55);
-  letter-spacing: 0.4px;
 }
 
-.brand-main {
-  max-width: 520px;
-  animation: fadeUp 0.5s ease both;
-}
-.brand-title {
-  margin: 0;
-  font-size: 42px;
-  line-height: 1.42;
+.brand-slogan {
+  margin: 0 0 26px;
+  font-size: 30px;
+  line-height: 1.45;
   color: var(--ink, #4a3b36);
   font-weight: 700;
   letter-spacing: 0.5px;
 }
-.brand-title em {
-  font-style: normal;
-  color: var(--mint-dark, #2f6b5a);
-  border-bottom: 6px solid var(--pink, #fdd3d5);
+
+.route-block {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(119, 92, 85, 0.16);
 }
-.brand-desc {
-  margin: 22px 0 28px;
-  max-width: 450px;
+.route-title {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--brown, #775c55);
-  font-size: 14px;
-  line-height: 1.9;
+  margin-bottom: 4px;
 }
-
-.feature-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.learning-route {
+  display: block;
+  width: 100%;
+  height: auto;
 }
-.feature-list li {
-  position: relative;
-  padding-left: 12px;
-  font-size: 13px;
-  color: var(--ink, #4a3b36);
+.route-line {
+  stroke-dasharray: 5 5;
+  animation: routeDash 18s linear infinite;
 }
-.feature-list li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  margin-top: -2px;
-  background: var(--brown, #775c55);
-}
-.feature-list li:nth-child(2)::before,
-.feature-list li:nth-child(4)::before {
-  background: var(--rose, #8c4a50);
-}
-
-.brand-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  color: rgba(119, 92, 85, 0.7);
-}
-.foot-square {
-  width: 10px;
-  height: 10px;
-  background: var(--pink, #fdd3d5);
-  animation: squareFloat 4s ease-in-out infinite;
+.route-label {
+  font-family: var(--font-sans, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  font-size: 12px;
+  fill: var(--ink, #4a3b36);
+  font-weight: 600;
 }
 
 .form-panel {
   display: flex;
   align-items: center;
-  padding: 48px 56px 48px 72px;
-  background: var(--cream, #f8f4e9);
+  padding: 30px 32px;
 }
-.form-wrap {
+.login-card {
   width: 100%;
-  max-width: 400px;
-  animation: fadeUp 0.55s ease 0.06s both;
+  border: none;
+  background: transparent;
 }
-.card-kicker {
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  font-weight: 700;
-  color: var(--mint-deep, #3f7c6a);
+.login-card :deep(.el-card__body) {
+  padding: 0;
 }
 .title {
-  margin: 8px 0 4px;
-  font-size: 26px;
+  margin: 0 0 8px;
+  font-size: 22px;
   color: var(--ink, #4a3b36);
   font-weight: 700;
-}
-.subtitle {
-  margin: 0 0 10px;
-  color: var(--muted, #9c8a82);
-  font-size: 13px;
 }
 .login-tabs :deep(.el-tabs__item) {
   font-size: 14px;
@@ -270,68 +245,53 @@ async function onSubmit() {
   font-size: 12px;
   font-weight: 600;
   color: var(--brown, #775c55);
-  margin: 8px 0 6px 1px;
+  margin: 6px 0 6px 2px;
 }
 .submit {
   width: 100%;
   margin-top: 6px;
-  height: 44px;
-  font-size: 15px;
-  letter-spacing: 2px;
+  height: 42px;
+  font-size: 14px;
+  letter-spacing: 1px;
+  border-radius: 2px;
 }
 .form-tip {
   margin-top: 14px;
+  text-align: center;
   font-size: 12px;
   color: var(--muted, #9c8a82);
 }
 
-@keyframes fadeUp {
+@keyframes routeDash {
   from {
-    opacity: 0;
-    transform: translateY(10px);
+    stroke-dashoffset: 0;
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes squareFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-7px);
+    stroke-dashoffset: -200;
   }
 }
 
-@media (max-width: 900px) {
-  .login-page {
+@media (max-width: 820px) {
+  .login-shell {
     grid-template-columns: 1fr;
   }
   .brand-panel {
-    padding: 28px 24px;
     border-right: none;
-    border-bottom: 1px solid rgba(119, 92, 85, 0.12);
+    border-bottom: 1px solid var(--border, #e6ddd0);
+    border-radius: 6px 6px 0 0;
+    padding: 24px 20px 16px;
   }
-  .brand-title {
-    font-size: 28px;
-  }
-  .brand-desc {
-    margin: 14px 0 16px;
-  }
-  .brand-foot {
-    display: none;
+  .brand-slogan {
+    font-size: 22px;
+    margin-bottom: 16px;
   }
   .form-panel {
-    padding: 28px 24px 44px;
+    padding: 22px 20px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .brand-main,
-  .form-wrap,
-  .foot-square {
+  .route-line {
     animation: none;
   }
 }

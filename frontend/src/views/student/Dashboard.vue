@@ -1,26 +1,26 @@
 <template>
   <div class="dashboard">
-    <header class="dash-head">
-      <div class="head-main">
+    <section class="welcome-hero">
+      <div class="hero-copy">
         <h2>你好，{{ nickname }}</h2>
         <p>可先复习到期知识点，再继续当前学习路径。</p>
-        <div class="head-actions">
+        <div class="hero-actions">
           <el-button type="primary" @click="goStart">{{ enrolled.length ? '继续学习' : '选择学习方向' }}</el-button>
-          <el-button class="ghost" @click="$router.push('/student/review')">今日复习</el-button>
+          <el-button @click="$router.push('/student/review')">今日复习</el-button>
         </div>
       </div>
-      <div class="streak-block">
+      <div class="streak-card">
         <span class="streak-num">{{ streakDays }}</span>
         <span class="streak-label">连续学习天数</span>
       </div>
-    </header>
+    </section>
 
     <el-alert
       v-if="enrolled.length === 0"
       type="info"
       show-icon
       :closable="false"
-      class="mb"
+      class="mb welcome-alert"
       title="尚未选择学习方向"
       description="请先选择你感兴趣的学习方向，系统将为你生成个性化的学习路径。"
     >
@@ -29,48 +29,49 @@
       </template>
     </el-alert>
 
-    <div class="dash-grid">
-      <section class="panel">
-        <div class="panel-head">
+    <el-card class="mb review-panel">
+      <template #header>
+        <div class="card-head">
           <b>今日待复习（{{ reviewToday.length }}）</b>
-          <el-button link type="primary" size="small" @click="$router.push('/student/review')">查看复习计划</el-button>
+          <el-button link type="primary" size="small" @click="$router.push('/student/review')">查看复习计划 →</el-button>
         </div>
-        <div class="panel-body">
-          <div v-if="!reviewToday.length" class="empty-line">
-            今日暂无到期复习；完成练习后，系统会按 SM-2 算法自动安排复习时间
-          </div>
-          <div v-else class="review-strip">
-            <button v-for="n in reviewToday" :key="n.node_id" class="review-item" @click="goLearn(n)">
-              <span class="review-course">{{ n.course_name }}</span>
-              <span class="review-kp">{{ n.kp_name }}</span>
-              <span class="review-date">应复习日期：{{ n.next_review_at }}</span>
-            </button>
-          </div>
-        </div>
-      </section>
+      </template>
+      <el-empty
+        v-if="!reviewToday.length"
+        :image-size="56"
+        description="今日暂无到期复习；完成练习后，系统会按 SM-2 算法自动安排复习时间"
+      />
+      <el-row v-else :gutter="12">
+        <el-col v-for="n in reviewToday" :key="n.node_id" :span="6">
+          <el-card shadow="never" class="review-card" @click="goLearn(n)">
+            <div class="review-status">{{ n.course_name }}</div>
+            <div class="review-kp">{{ n.kp_name }}</div>
+            <div class="review-date">应复习日期：{{ n.next_review_at }}</div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </el-card>
 
-      <aside class="side">
-        <div class="side-head">
-          <h3>我的方向</h3>
-          <span>{{ enrolled.length }} 个方向</span>
-        </div>
-        <div v-if="!enrolled.length" class="side-empty">还没有选择方向，去选择一个吧。</div>
-        <article v-for="c in enrolled" :key="c.id" class="course-item" :class="`course-${c.code}`">
+    <div class="section-head">
+      <h3>我的方向</h3>
+      <span class="section-sub">共 {{ enrolled.length }} 个学习方向</span>
+    </div>
+    <el-row :gutter="16">
+      <el-col v-for="c in enrolled" :key="c.id" :span="8">
+        <el-card class="course-card" :class="`course-${c.code}`">
           <div class="course-top">
-            <span class="course-name">{{ c.name }}</span>
+            <div class="course-name">{{ c.name }}</div>
             <span class="course-code">{{ (c.code || '').toUpperCase() }}</span>
           </div>
-          <p class="course-desc">{{ c.description || c.code }}</p>
+          <div class="course-desc">{{ c.description || c.code }}</div>
           <div class="course-actions">
-            <el-button link type="primary" size="small" @click="$router.push(`/student/path/${c.id}`)">学习路径</el-button>
-            <span class="action-sep"></span>
-            <el-button link type="primary" size="small" @click="$router.push(`/student/graph/${c.id}`)">知识图谱</el-button>
-            <span class="action-sep"></span>
-            <el-button link type="primary" size="small" @click="$router.push(`/student/onboarding/${c.id}`)">入学测评</el-button>
+            <el-button size="small" type="primary" @click="$router.push(`/student/path/${c.id}`)">学习路径</el-button>
+            <el-button size="small" @click="$router.push(`/student/graph/${c.id}`)">知识图谱</el-button>
+            <el-button size="small" @click="$router.push(`/student/onboarding/${c.id}`)">入学测评</el-button>
           </div>
-        </article>
-      </aside>
-    </div>
+        </el-card>
+      </el-col>
+    </el-row>
   </div>
 </template>
 
@@ -115,52 +116,54 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
 }
-
-/* 顶部：非对称文字区 + 裸数字 */
-.dash-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px;
-  gap: 24px;
-  align-items: end;
-  padding: 4px 0 20px;
+.welcome-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px;
   margin-bottom: 18px;
-  border-bottom: 1px solid var(--border, #e6ddd0);
+  background: var(--mint-soft, #eef7f3);
+  border: 1px solid var(--border, #e6ddd0);
+  border-left: 4px solid var(--mint-deep, #3f7c6a);
+  border-radius: 6px;
 }
-.head-main h2 {
+.welcome-hero h2 {
   margin: 0 0 6px;
-  font-size: 25px;
+  font-size: 22px;
   color: var(--ink, #4a3b36);
-  font-weight: 700;
 }
-.head-main p {
+.welcome-hero p {
   margin: 0 0 16px;
   font-size: 13px;
   color: var(--brown, #775c55);
 }
-.head-actions {
+.hero-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
 }
-.ghost {
-  background: transparent;
-  border-color: var(--brown, #775c55);
-  color: var(--brown, #775c55);
+.hero-actions .el-button {
+  margin-left: 0;
 }
-.streak-block {
+.streak-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  padding-left: 16px;
-  border-left: 3px solid var(--pink, #fdd3d5);
+  align-items: center;
+  justify-content: center;
+  min-width: 128px;
+  padding: 12px 16px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: 6px;
+  background: var(--surface, #fffdf8);
 }
 .streak-num {
-  font-size: 36px;
-  line-height: 1;
+  font-size: 28px;
   font-weight: 700;
+  line-height: 1.1;
   color: var(--mint-dark, #2f6b5a);
 }
 .streak-label {
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--brown, #775c55);
 }
@@ -168,193 +171,124 @@ onMounted(async () => {
 .mb {
   margin-bottom: 16px;
 }
-
-/* 主体：左宽右窄 */
-.dash-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 0.85fr);
-  gap: 20px;
-  align-items: start;
+.welcome-alert {
+  border-radius: 6px;
 }
-.panel {
-  border: 1px solid var(--border, #e6ddd0);
-  border-radius: var(--radius-card, 6px);
-  background: var(--surface, #fffdf8);
-  overflow: hidden;
-}
-.panel-head {
+.card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--mint-soft, #eef7f3);
-  border-bottom: 1px solid var(--border, #e6ddd0);
-  color: var(--ink, #4a3b36);
-  font-size: 14px;
 }
-.panel-body {
-  padding: 14px 16px 16px;
+.review-panel {
+  border-radius: 6px;
 }
-.empty-line {
-  padding: 22px 0;
-  font-size: 13px;
-  color: var(--muted, #9c8a82);
-}
-
-/* 横向滚动：每张卡约占一半宽度，露出下一张 */
-.review-strip {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  scroll-snap-type: x mandatory;
-}
-.review-item {
-  flex: 0 0 48%;
-  min-width: 210px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 14px 16px;
-  border: 1px solid var(--border, #e6ddd0);
-  border-left: 3px solid var(--mint-deep, #3f7c6a);
-  border-radius: 4px;
-  background: var(--surface, #fffdf8);
-  text-align: left;
+.review-card {
+  text-align: center;
   cursor: pointer;
-  scroll-snap-align: start;
-  transition: background-color 0.18s ease, border-color 0.18s ease;
-}
-.review-item:nth-child(even) {
-  border-left-color: var(--pink, #fdd3d5);
-}
-.review-item:hover {
+  border-radius: 4px;
   background: var(--mint-soft, #eef7f3);
+  border: 1px solid var(--border, #e6ddd0);
+  transition: border-color 0.18s ease;
 }
-.review-course {
+.review-card:hover {
+  border-color: var(--mint-deep, #3f7c6a);
+}
+.review-status {
+  color: var(--mint-dark, #2f6b5a);
   font-size: 12px;
   font-weight: 600;
-  color: var(--mint-dark, #2f6b5a);
 }
 .review-kp {
-  font-size: 15px;
-  font-weight: 600;
+  margin-top: 6px;
   color: var(--ink, #4a3b36);
+  font-weight: 600;
+  font-size: 14px;
 }
 .review-date {
+  margin-top: 4px;
+  color: var(--rose, #8c4a50);
+  font-size: 12px;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+.section-head h3 {
+  margin: 0;
+  color: var(--ink, #4a3b36);
+  font-size: 17px;
+}
+.section-sub {
   font-size: 12px;
   color: var(--muted, #9c8a82);
 }
 
-/* 右侧方向列表 */
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.course-card {
+  position: relative;
+  margin-bottom: 16px;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: border-color 0.18s ease;
 }
-.side-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border, #e6ddd0);
+.course-card:hover {
+  border-color: var(--mint-deep, #3f7c6a);
 }
-.side-head h3 {
-  margin: 0;
-  font-size: 16px;
-  color: var(--ink, #4a3b36);
+.course-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--mint, #d5eae3);
 }
-.side-head span {
-  font-size: 12px;
-  color: var(--muted, #9c8a82);
+.course-card.course-python::before {
+  background: var(--mint-deep, #3f7c6a);
 }
-.side-empty {
-  padding: 18px;
-  border: 1px solid var(--border, #e6ddd0);
-  font-size: 13px;
-  color: var(--muted, #9c8a82);
-  background: var(--surface, #fffdf8);
+.course-card.course-c::before {
+  background: var(--brown, #775c55);
 }
-.course-item {
-  padding: 14px 16px;
-  border: 1px solid var(--border, #e6ddd0);
-  border-left: 4px solid var(--mint, #d5eae3);
-  border-radius: 4px;
-  background: var(--surface, #fffdf8);
-  transition: background-color 0.18s ease;
+.course-card.course-ds::before {
+  background: #b07a3c;
 }
-.course-item:hover {
-  background: #fbf7ee;
-}
-.course-python {
-  border-left-color: var(--mint-deep, #3f7c6a);
-}
-.course-c {
-  border-left-color: var(--brown, #775c55);
-}
-.course-ds {
-  border-left-color: var(--pink, #fdd3d5);
-}
-.course-net {
-  border-left-color: #b07a3c;
+.course-card.course-net::before {
+  background: var(--pink, #fdd3d5);
 }
 .course-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 .course-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--ink, #4a3b36);
 }
 .course-code {
+  padding: 1px 8px;
+  border-radius: 2px;
+  background: var(--mint-soft, #eef7f3);
+  color: var(--mint-dark, #2f6b5a);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.6px;
-  color: var(--muted, #9c8a82);
 }
 .course-desc {
-  margin: 6px 0 10px;
-  font-size: 12px;
-  line-height: 1.7;
   color: var(--brown, #775c55);
+  font-size: 13px;
+  margin: 8px 0 12px;
+  min-height: 38px;
 }
 .course-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .course-actions .el-button {
   margin-left: 0;
-  padding: 0;
-  height: auto;
-}
-.action-sep {
-  width: 1px;
-  height: 11px;
-  background: var(--border, #e6ddd0);
-}
-
-@media (max-width: 1024px) {
-  .dash-grid {
-    grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 640px) {
-  .dash-head {
-    grid-template-columns: 1fr;
-    align-items: start;
-  }
-  .streak-block {
-    align-items: flex-start;
-    padding-left: 12px;
-  }
-  .review-item {
-    flex-basis: 82%;
-  }
 }
 </style>

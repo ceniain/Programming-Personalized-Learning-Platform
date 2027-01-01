@@ -1,4 +1,4 @@
-/* V1.14 全局主题：薄荷生巧配色（奶白纸面 + 棕色骨架 + 薄荷呼吸感 + 粉色情绪点） */
+/* V1.14 全局主题：薄荷生巧配色（平直、克制、无渐变、少阴影） */
 :root {
   --mint: #d5eae3;
   --mint-deep: #3f7c6a;
@@ -14,10 +14,9 @@
   --border: #e6ddd0;
   --border-light: #efe8de;
   --muted: #9c8a82;
-  --shadow-card: none;
-  --shadow-float: 0 4px 14px rgba(74, 59, 54, 0.08);
+  --shadow-float: 0 6px 18px rgba(74, 59, 54, 0.12);
   --radius-card: 6px;
-  --radius-control: 4px;
+  --radius-control: 2px;
   --font-sans: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif;
 
   /* Element Plus 主题变量覆盖 */
@@ -46,9 +45,9 @@
   --el-border-color: #e6ddd0;
   --el-border-color-light: #efe8de;
   --el-border-color-lighter: #f4eee5;
-  --el-border-radius-base: 4px;
-  --el-border-radius-small: 3px;
-  --el-border-radius-round: 4px;
+  --el-border-radius-base: 2px;
+  --el-border-radius-small: 2px;
+  --el-border-radius-round: 2px;
   --el-font-family: var(--font-sans);
   --el-fill-color-light: #f6f0e5;
   --el-fill-color-lighter: #faf6ee;
@@ -79,7 +78,8 @@ body {
 .el-button {
   border-radius: var(--radius-control);
   font-weight: 500;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: none;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 .el-button--primary {
   --el-button-bg-color: var(--mint-deep);
@@ -100,7 +100,7 @@ body {
   border-radius: var(--radius-card);
   border-color: var(--border);
   background: var(--surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
 }
 .el-card__header {
   border-bottom-color: var(--border-light);
@@ -118,10 +118,10 @@ body {
 }
 .el-input__wrapper.is-focus,
 .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 1px var(--mint-deep) inset, 0 0 0 3px rgba(63, 124, 106, 0.16);
+  box-shadow: 0 0 0 1px var(--mint-deep) inset;
 }
 .el-textarea__inner:focus {
-  box-shadow: 0 0 0 1px var(--mint-deep) inset, 0 0 0 3px rgba(63, 124, 106, 0.16);
+  box-shadow: 0 0 0 1px var(--mint-deep) inset;
 }
 
 .el-table {
@@ -137,11 +137,11 @@ body {
 }
 
 .el-tag {
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
 .el-dialog {
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface);
   box-shadow: var(--shadow-float);
 }
@@ -150,7 +150,7 @@ body {
   font-weight: 600;
 }
 .el-message-box {
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface);
 }
 .el-pagination {
@@ -164,7 +164,6 @@ body {
   border-color: var(--border-light);
 }
 
-/* 滚动条与焦点 */
 ::selection {
   background: var(--mint);
   color: var(--ink);
@@ -195,19 +194,9 @@ body {
   position: absolute;
   top: 0;
   left: 0;
-  width: 62%;
+  right: 0;
   height: 3px;
   background: var(--mint);
-  z-index: 2;
-}
-.app-aside::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 38%;
-  height: 3px;
-  background: var(--pink);
   z-index: 2;
 }
 .app-layout.admin .app-aside {
@@ -229,9 +218,13 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  color: var(--mint);
-  font-size: 20px;
+  border-radius: 4px;
+  background: var(--mint);
+  color: var(--brown);
+  font-size: 17px;
   font-weight: 700;
 }
 .brand-text {
@@ -266,9 +259,9 @@ body {
 .app-menu .el-menu-item {
   height: 44px;
   line-height: 44px;
-  margin: 2px 0;
-  padding-left: 20px !important;
-  border-radius: 0;
+  margin: 4px 10px;
+  padding-left: 14px !important;
+  border-radius: 4px;
   color: rgba(248, 244, 233, 0.82);
   font-size: 14px;
 }
@@ -299,7 +292,7 @@ body {
 }
 .app-aside.collapsed .app-menu .el-menu-item {
   justify-content: center;
-  margin: 2px 0;
+  margin: 4px 10px;
   padding: 0 !important;
 }
 .app-aside.collapsed .nav-icon {
@@ -310,24 +303,24 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
-  padding: 14px 20px;
-  border-radius: 0;
-  background: rgba(74, 59, 54, 0.18);
-  border-top: 1px solid rgba(248, 244, 233, 0.16);
+  margin: 0 10px 10px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: rgba(213, 234, 227, 0.16);
+  border: 1px solid rgba(248, 244, 233, 0.16);
   flex-shrink: 0;
 }
 .avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 3px;
+  border-radius: 50%;
   background: var(--mint);
   color: var(--brown);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
 }
 .user-meta {
@@ -359,7 +352,6 @@ body {
   padding: 0 24px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  box-shadow: inset 0 -2px 0 0 var(--mint-soft);
   flex-shrink: 0;
 }
 .header-left {
@@ -375,29 +367,20 @@ body {
   width: 34px;
   height: 34px;
   padding: 0;
-  border: 1px solid var(--mint);
+  border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--mint-soft);
   color: var(--mint-dark);
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 .collapse-btn:hover {
-  background: var(--mint-soft);
+  background: var(--mint);
   border-color: var(--mint);
   color: var(--mint-dark);
 }
 .collapse-btn .nav-icon {
   margin-right: 0;
-}
-.admin-badge {
-  padding: 2px 10px;
-  border-radius: 3px;
-  background: var(--mint);
-  color: var(--brown);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 .page-title {
   font-size: 16px;
@@ -413,32 +396,26 @@ body {
   gap: 14px;
   flex-shrink: 0;
 }
-.header-user {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.header-user .avatar {
-  width: 30px;
-  height: 30px;
-  font-size: 12px;
-}
-.header-user .avatar::after {
-  border-color: var(--surface);
-  width: 8px;
-  height: 8px;
-}
 .nickname {
-  color: var(--brown);
+  color: var(--rose);
   font-size: 13px;
   font-weight: 500;
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 0 0 8px;
-  border-left: 3px solid var(--pink);
+  padding: 3px 10px;
+  border-radius: 2px;
+  background: var(--pink);
+}
+.admin-badge {
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: var(--mint);
+  color: var(--brown);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .logout-btn {
   color: var(--brown) !important;
@@ -454,7 +431,6 @@ body {
   min-width: 0;
 }
 
-/* 响应式：窄屏默认收紧内边距 */
 @media (max-width: 768px) {
   .app-aside {
     width: 76px;
