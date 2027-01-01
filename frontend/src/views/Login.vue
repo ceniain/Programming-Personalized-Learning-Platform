@@ -12,6 +12,7 @@
           <br />
           只要你有一颗变好的心
         </h1>
+        <img class="sparkle-accent" src="../assets/decor/sparkle.webp" alt="" aria-hidden="true" />
 
         <div class="route-block">
           <div class="route-title">学习过程</div>
@@ -168,6 +169,16 @@ async function onSubmit() {
   position: relative;
   z-index: 1;
 }
+.brand-panel > .sparkle-accent {
+  position: absolute;
+  top: 92px;
+  right: 26px;
+  width: 104px;
+  height: auto;
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 1;
+}
 .brand-top {
   display: flex;
   align-items: center;
@@ -309,6 +320,9 @@ async function onSubmit() {
     right: -4%;
     bottom: -6%;
     opacity: 0.16;
+  }
+  .brand-panel > .sparkle-accent {
+    display: none;
   }
   .brand-slogan {
     font-size: 22px;

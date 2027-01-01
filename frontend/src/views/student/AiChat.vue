@@ -12,6 +12,8 @@
 
     <div class="messages" ref="msgRef">
       <div v-if="!messages.length" class="welcome">
+        <img class="welcome-flower" :src="flowerImg" alt="" aria-hidden="true" />
+        <img class="welcome-sparkle" :src="sparkleImg" alt="" aria-hidden="true" />
         <div class="welcome-title">你好，我是你的编程学习助手</div>
         <div class="welcome-sub">选择上方课程方向后提问，我可以结合你的掌握度、课程资料和学习路径，帮你做这些事：</div>
         <div class="welcome-grid">
@@ -157,6 +159,8 @@ import {
   type TempPlanItem,
   type TempPlanMeta,
 } from '../../api/student'
+import flowerImg from '../../assets/decor/flower.webp'
+import sparkleImg from '../../assets/decor/sparkle.webp'
 
 const route = useRoute()
 const courses = ref<Course[]>([])
@@ -407,12 +411,31 @@ async function send() {
   margin: 12px 0;
 }
 .welcome {
+  position: relative;
   border: 1px solid var(--border, #e6ddd0);
   border-left: 4px solid var(--mint-deep, #3f7c6a);
   background: var(--mint-soft, #eef7f3);
   border-radius: var(--radius-card, 6px);
-  padding: 16px 18px;
+  padding: 16px 118px 16px 18px;
   margin-bottom: 16px;
+  overflow: hidden;
+}
+.welcome-flower {
+  position: absolute;
+  top: 12px;
+  right: 18px;
+  width: 82px;
+  height: auto;
+  pointer-events: none;
+}
+.welcome-sparkle {
+  position: absolute;
+  right: 24px;
+  bottom: 14px;
+  width: 90px;
+  height: auto;
+  opacity: 0.64;
+  pointer-events: none;
 }
 .welcome-title {
   font-size: 16px;
@@ -452,6 +475,15 @@ async function send() {
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .welcome {
+    padding-right: 18px;
+  }
+  .welcome-flower,
+  .welcome-sparkle {
+    display: none;
+  }
 }
 .we-label {
   font-size: 12px;

@@ -19,7 +19,10 @@
               {{ row.title }}
             </router-link>
             <el-tag v-if="!row.has_test_cases" size="small" type="info" effect="plain" style="margin-left: 6px">自由练习</el-tag>
-            <el-tag v-if="row.passed_by_me" size="small" type="success" effect="plain" style="margin-left: 6px">已通过</el-tag>
+            <span v-if="row.passed_by_me" class="passed-wrap">
+              <img class="passed-star" :src="starImg" alt="" aria-hidden="true" />
+              <el-tag size="small" type="success" effect="plain">已通过</el-tag>
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="难度" width="100">
@@ -45,6 +48,12 @@
             </router-link>
           </template>
         </el-table-column>
+        <template #empty>
+          <div class="table-empty">
+            <img :src="succulentImg" alt="" aria-hidden="true" />
+            <span>暂无符合条件的编程题</span>
+          </div>
+        </template>
       </el-table>
     </el-card>
   </div>
@@ -53,6 +62,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { listProblems, listCourses, type ProblemItem, type Course } from '../../api/student'
+import starImg from '../../assets/decor/star.webp'
+import succulentImg from '../../assets/decor/succulent.webp'
 
 const problems = ref<ProblemItem[]>([])
 const courses = ref<Course[]>([])
@@ -95,6 +106,32 @@ onMounted(async () => {
 .header h2 {
   margin: 0;
   font-size: 18px;
+}
+.passed-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.passed-star {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+.table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
+  color: var(--muted, #9c8a82);
+  font-size: 13px;
+}
+.table-empty img {
+  width: 56px;
+  height: auto;
+  opacity: 0.92;
 }
 .title-link {
   color: var(--mint-deep, #3f7c6a);

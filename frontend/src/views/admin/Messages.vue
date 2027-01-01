@@ -38,6 +38,12 @@
           </el-button>
         </template>
       </el-table-column>
+      <template #empty>
+        <div class="admin-empty">
+          <img :src="succulentImg" alt="" aria-hidden="true" />
+          <span>暂无学生留言</span>
+        </div>
+      </template>
     </el-table>
 
     <el-dialog v-model="dlg.visible" title="回复学生留言" width="560px">
@@ -67,6 +73,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listMessages, replyMessage, type AdminMessage } from '../../api/admin'
+import succulentImg from '../../assets/decor/succulent.webp'
 
 const rows = ref<AdminMessage[]>([])
 const loading = ref(false)
@@ -161,5 +168,19 @@ onMounted(load)
 .course-name {
   margin-left: 6px;
   color: var(--brown, #775c55);
+}
+.admin-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
+  color: var(--muted, #9c8a82);
+  font-size: 13px;
+}
+.admin-empty img {
+  width: 56px;
+  height: auto;
+  opacity: 0.92;
 }
 </style>

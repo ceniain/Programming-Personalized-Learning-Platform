@@ -15,6 +15,7 @@
             <el-tag size="small" :type="kp.mastery >= 90 ? 'success' : kp.mastery >= 30 ? 'warning' : 'info'">
               掌握度 {{ kp.mastery }}
             </el-tag>
+            <img v-if="kp.mastery >= 90" class="mastery-flower" :src="flowerImg" alt="" aria-hidden="true" />
           </div>
         </div>
       </template>
@@ -30,7 +31,12 @@
     </el-card>
 
     <h3 class="section-title">课后练习（{{ questions.length }} 题）</h3>
-    <el-empty v-if="!loading && questions.length === 0" description="该知识点暂无练习题，等待管理员补充题库" />
+    <el-empty
+      v-if="!loading && questions.length === 0"
+      :image="succulentImg"
+      :image-size="58"
+      description="该知识点暂无练习题，等待管理员补充题库"
+    />
 
     <el-card v-for="q in questions" :key="q.id" class="q-card">
       <div class="q-type">
@@ -58,7 +64,10 @@
 
       <el-alert v-if="results[q.id]" :type="resultType(results[q.id])" :closable="false" class="result">
         <template #title>
-          {{ resultTitle(results[q.id]) }}（当前掌握度：{{ results[q.id].mastery ?? '-' }}）
+          <span class="result-title">
+            <img v-if="results[q.id].passed" class="result-flower" :src="flowerImg" alt="" aria-hidden="true" />
+            {{ resultTitle(results[q.id]) }}（当前掌握度：{{ results[q.id].mastery ?? '-' }}）
+          </span>
         </template>
         <div v-if="results[q.id].stderr" class="explain">错误输出：{{ results[q.id].stderr }}</div>
         <div v-if="results[q.id].correct_answer" class="explain">
@@ -89,6 +98,8 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { getExercises, getKnowledge, submitAnswer, type KnowledgeInfo, type Question } from '../../api/student'
+import flowerImg from '../../assets/decor/flower.webp'
+import succulentImg from '../../assets/decor/succulent.webp'
 
 const route = useRoute()
 const kpId = Number(route.query.kp_id || 0)
@@ -179,6 +190,22 @@ async function submit(q: Question) {
 }
 .kp-card {
   margin-bottom: 16px;
+}
+.mastery-flower {
+  width: 38px;
+  height: auto;
+  pointer-events: none;
+}
+.result-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.result-flower {
+  width: 28px;
+  height: auto;
+  pointer-events: none;
 }
 .kp-header {
   display: flex;

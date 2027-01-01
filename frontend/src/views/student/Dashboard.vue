@@ -9,7 +9,9 @@
           <el-button @click="$router.push('/student/review')">今日复习</el-button>
         </div>
       </div>
+      <img class="hero-sparkle" :src="sparkleImg" alt="" aria-hidden="true" />
       <div class="streak-card">
+        <img class="streak-cupcake" :src="cupcakeImg" alt="" aria-hidden="true" />
         <span class="streak-num">{{ streakDays }}</span>
         <span class="streak-label">连续学习天数</span>
       </div>
@@ -38,7 +40,8 @@
       </template>
       <el-empty
         v-if="!reviewToday.length"
-        :image-size="56"
+        :image="succulentImg"
+        :image-size="64"
         description="今日暂无到期复习；完成练习后，系统会按 SM-2 算法自动安排复习时间"
       />
       <el-row v-else :gutter="12">
@@ -80,6 +83,9 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../../store/user'
 import { listCourses, getProfile, type Course, type ProfileData, type ReviewItem } from '../../api/student'
+import cupcakeImg from '../../assets/decor/cupcake.webp'
+import sparkleImg from '../../assets/decor/sparkle.webp'
+import succulentImg from '../../assets/decor/succulent.webp'
 
 const router = useRouter()
 const store = useUserStore()
@@ -117,6 +123,8 @@ onMounted(async () => {
   flex-direction: column;
 }
 .welcome-hero {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -145,7 +153,17 @@ onMounted(async () => {
 .hero-actions .el-button {
   margin-left: 0;
 }
+.hero-sparkle {
+  position: absolute;
+  right: 156px;
+  top: 12px;
+  width: 96px;
+  height: auto;
+  opacity: 0.68;
+  pointer-events: none;
+}
 .streak-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -166,6 +184,19 @@ onMounted(async () => {
   margin-top: 4px;
   font-size: 12px;
   color: var(--brown, #775c55);
+}
+.streak-cupcake {
+  position: absolute;
+  top: -9px;
+  right: -8px;
+  width: 44px;
+  height: auto;
+  pointer-events: none;
+}
+@media (max-width: 900px) {
+  .hero-sparkle {
+    display: none;
+  }
 }
 
 .mb {

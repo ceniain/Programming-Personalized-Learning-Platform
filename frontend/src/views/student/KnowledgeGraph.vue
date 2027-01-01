@@ -2,7 +2,10 @@
   <div>
     <div class="head">
       <div>
-        <h2 class="page-title">知识图谱</h2>
+        <div class="title-row">
+          <img class="kg-star" :src="starImg" alt="" aria-hidden="true" />
+          <h2 class="page-title">知识图谱</h2>
+        </div>
         <div class="sub">节点颜色表示掌握度（深薄荷 ≥90 / 浅薄荷 30~89 / 奶粉色 &lt;30），大小与掌握度正相关；<b>点击任意节点即可进入该知识点的学习界面</b>。</div>
       </div>
       <el-button @click="$router.push(`/student/path/${courseId}`)">查看学习路径</el-button>
@@ -16,6 +19,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import * as echarts from 'echarts'
 import { useRoute, useRouter } from 'vue-router'
 import { getGraph } from '../../api/student'
+import starImg from '../../assets/decor/star.webp'
 
 const route = useRoute()
 const router = useRouter()
@@ -99,6 +103,17 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kg-star {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
 .page-title {
   margin-top: 0;
   margin-bottom: 4px;
