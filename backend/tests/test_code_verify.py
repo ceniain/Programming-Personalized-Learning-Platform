@@ -175,9 +175,9 @@ def test_chat_async_verification_writes_and_polls():
 
     client = TestClient(app)
     email = "v113_verify_student@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code != 200:
-        r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     token = r.json()["access_token"]
 
     db = SessionLocal()
@@ -211,9 +211,9 @@ def test_chat_async_verification_writes_and_polls():
     assert data["code_checks"][0]["status"] == "passed"
 
     # 其他用户越权访问 403
-    r2 = client.post("/api/v1/auth/register", json={"email": "v113_other@example.com", "password": "123456"})
+    r2 = client.post("/api/v1/auth/register", json={"email": "v113_other@example.com", "password": "abc12345"})
     if r2.status_code != 200:
-        r2 = client.post("/api/v1/auth/login", json={"email": "v113_other@example.com", "password": "123456"})
+        r2 = client.post("/api/v1/auth/login", json={"email": "v113_other@example.com", "password": "abc12345"})
     other = r2.json()["access_token"]
     r = client.get(f"/api/v1/chat/verify/{log_id}", headers={"Authorization": f"Bearer {other}"})
     assert r.status_code == 403

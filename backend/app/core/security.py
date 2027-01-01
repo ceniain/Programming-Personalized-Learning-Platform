@@ -1,4 +1,9 @@
+import re
+
 import bcrypt
+
+PASSWORD_RULE = "密码至少 8 位，且必须同时包含字母和数字"
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
 def hash_password(password: str) -> str:
@@ -12,3 +17,9 @@ def verify_password(plain: str, hashed: str) -> bool:
         return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
     except ValueError:
         return False
+
+
+def validate_password_strength(password: str) -> None:
+    """密码强度校验：至少 8 位且同时包含字母与数字。"""
+    if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise ValueError(PASSWORD_RULE)

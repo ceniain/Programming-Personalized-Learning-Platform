@@ -10,10 +10,10 @@ client = TestClient(app)
 
 
 def _student_token(email: str) -> str:
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code == 200:
         return r.json()["access_token"]
-    r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     return r.json()["access_token"]
 
 

@@ -28,7 +28,7 @@ def _admin_token() -> str:
 
 def _student_token() -> str:
     email = f"stage6_student_{uuid.uuid4().hex[:6]}@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     return r.json()["access_token"]
 
 
@@ -43,7 +43,7 @@ def test_admin_requires_admin_role():
     r = client.get("/api/v1/admin/users", headers=_headers(token))
     assert r.status_code == 403
 
-    r = client.get("/api/v1/admin/users")
+    r = TestClient(app).get("/api/v1/admin/users")
     assert r.status_code == 401
 
 
@@ -52,7 +52,7 @@ def test_admin_requires_admin_role():
 def test_users_list_toggle_reset():
     token = _admin_token()
     email = f"stage6_target_{uuid.uuid4().hex[:6]}@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     uid = r.json()["user"]["id"]
 
     # 列表 + 关键字搜索
@@ -66,7 +66,7 @@ def test_users_list_toggle_reset():
     assert r.status_code == 200, r.text
     assert r.json()["status"] == 0
     # 禁用后无法登录
-    r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     assert r.status_code == 403
 
     # 重新启用

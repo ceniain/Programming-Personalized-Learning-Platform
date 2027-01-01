@@ -5,12 +5,15 @@ import jwt
 from app.core.config import settings
 
 
-def create_access_token(user_id: int, role: str) -> str:
-    """签发 JWT，sub 为用户 ID，附带角色声明。"""
+def create_access_token(user_id: int, role: str, token_version: int = 0) -> str:
+    """签发 JWT，sub 为用户 ID，附带角色与令牌版本声明。"""
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "ver": int(token_version or 0),
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 

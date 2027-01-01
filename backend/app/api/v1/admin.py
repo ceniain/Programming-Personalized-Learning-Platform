@@ -3,13 +3,14 @@
 import json
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
-from app.core.security import hash_password
+from app.core.audit import write_audit
+from app.core.security import hash_password, validate_password_strength
 from app.db.session import get_db
 from app.models.course import Course, KnowledgePoint, KnowledgeRelation, PathTemplate
 from app.models.kb import KbChunk, KbDocument
@@ -43,36 +44,60 @@ def list_users(keyword: str = "", db: Session = Depends(get_db), admin: User = D
 
 
 @router.post("/users/{user_id}/toggle")
-def toggle_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def toggle_user(user_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(404, "用户不存在")
     if user.id == admin.id:
         raise HTTPException(400, "不能禁用当前登录的管理员账号")
     user.status = 0 if user.status == 1 else 1
+    user.token_version = int(user.token_version or 0) + 1
     db.commit()
+    write_audit(
+        db,
+        actor_id=admin.id,
+        action="admin_toggle_user",
+        target_type="user",
+        target_id=user.id,
+        detail={"status": user.status},
+        ip=(request.client.host if request.client else None),
+        user_agent=request.headers.get("user-agent"),
+    )
     return {"id": user.id, "status": user.status}
 
 
 class ResetPasswordBody(BaseModel):
-    password: str = "123456"
+    password: str = Field(..., min_length=8, max_length=64)
 
 
 @router.post("/users/{user_id}/reset-password")
 def reset_password(
     user_id: int,
-    body: ResetPasswordBody | None = None,
+    body: ResetPasswordBody,
+    request: Request,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(404, "用户不存在")
-    new_pwd = (body.password if body and body.password else "123456")
-    if len(new_pwd) < 6:
-        raise HTTPException(400, "密码至少 6 位")
+    new_pwd = body.password
+    try:
+        validate_password_strength(new_pwd)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     user.password_hash = hash_password(new_pwd)
+    user.token_version = int(user.token_version or 0) + 1
     db.commit()
+    write_audit(
+        db,
+        actor_id=admin.id,
+        action="admin_reset_password",
+        target_type="user",
+        target_id=user.id,
+        ip=(request.client.host if request.client else None),
+        user_agent=request.headers.get("user-agent"),
+    )
     return {"ok": True}
 
 

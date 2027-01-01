@@ -59,9 +59,9 @@ def test_code_run_behavior_and_student_behavior_api(monkeypatch):
     monkeypatch.setattr(code_api, "_coach_explain", lambda *a, **k: "")
     client = TestClient(app)
     email = f"v113_behavior_{uuid.uuid4().hex[:8]}@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code != 200:
-        r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     token = r.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 

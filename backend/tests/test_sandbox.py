@@ -175,9 +175,9 @@ def test_sm2_fail_resets():
 
 def test_code_run_api():
     email = "stage4_student@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code != 200:
-        r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     token = r.json()["access_token"]
 
     r = client.post(
@@ -193,9 +193,9 @@ def test_code_run_api():
 
 def test_code_run_api_cpp_with_stdin():
     email = "stage4_student@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code != 200:
-        r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     token = r.json()["access_token"]
     code = "#include <bits/stdc++.h>\nusing namespace std;\nint main(){ int n; cin >> n; cout << n + 1 << endl; return 0; }"
     r = client.post(
@@ -211,9 +211,9 @@ def test_code_run_api_cpp_with_stdin():
 
 def test_code_analyze_api():
     email = "stage4_student@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
     if r.status_code != 200:
-        r = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        r = client.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     token = r.json()["access_token"]
     r = client.post(
         "/api/v1/code/analyze",
