@@ -143,12 +143,30 @@ async function onSubmit() {
 }
 
 .brand-panel {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 38px 34px 26px;
   background: var(--mint-soft, #eef7f3);
   border-right: 1px solid var(--border, #e6ddd0);
   border-radius: 6px 0 0 6px;
+}
+.brand-panel::before {
+  content: '';
+  position: absolute;
+  right: -6%;
+  bottom: -5%;
+  width: 80%;
+  height: 94%;
+  background: url('../assets/decor/deer.webp') right bottom / contain no-repeat;
+  opacity: 0.26;
+  pointer-events: none;
+  z-index: 0;
+}
+.brand-panel > * {
+  position: relative;
+  z-index: 1;
 }
 .brand-top {
   display: flex;
@@ -284,6 +302,13 @@ async function onSubmit() {
     border-bottom: 1px solid var(--border, #e6ddd0);
     border-radius: 6px 6px 0 0;
     padding: 24px 20px 16px;
+  }
+  .brand-panel::before {
+    width: 54%;
+    height: 90%;
+    right: -4%;
+    bottom: -6%;
+    opacity: 0.16;
   }
   .brand-slogan {
     font-size: 22px;
