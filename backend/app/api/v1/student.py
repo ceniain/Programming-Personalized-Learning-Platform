@@ -4,7 +4,7 @@ import json
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -433,7 +433,7 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
 
 class MessageCreate(BaseModel):
     question_id: int | None = None
-    content: str
+    content: str = Field(..., min_length=1, max_length=2000)
 
 
 def _message_out(m, db: Session) -> dict:

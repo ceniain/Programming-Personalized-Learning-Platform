@@ -2,11 +2,14 @@
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_current_user
+from app.core.audit import write_audit
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.db.session import SessionLocal, get_db
 from app.models.course import Course
 from app.models.log import QaLog
@@ -20,14 +23,28 @@ router = APIRouter(prefix="/chat", tags=["AI 答疑"])
 
 
 class AskRequest(BaseModel):
-    question: str
+    question: str = Field(default="", max_length=2000)
     course_id: int | None = None
-    code: str = ""
-    history: list[dict] | None = None  # 短期会话记忆（前端传最近几轮问答）
+    code: str = Field(default="", max_length=30000)
+    history: list[dict] | None = Field(default=None, max_length=4)  # 短期会话记忆（前端传最近几轮问答）
 
 
 @router.post("/ask")
-def ask(body: AskRequest, user: User = Depends(get_current_user)):
+def ask(body: AskRequest, request: Request, user: User = Depends(get_current_user)):
+    if limiter.incr(f"rl:chat_ask:{user.id}", 60) > settings.CHAT_PER_MINUTE:
+        db = SessionLocal()
+        try:
+            write_audit(
+                db,
+                actor_id=user.id,
+                action="rate_limited",
+                target_type="api",
+                detail={"api": "chat_ask"},
+                ip=(request.client.host if request.client else None),
+            )
+        finally:
+            db.close()
+        raise HTTPException(429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
     if not body.question.strip() and not body.code.strip():
         raise HTTPException(400, "问题不能为空")
 

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
+from app.core.upload_guard import check_extension, check_magic, save_upload_stream
 from app.db.session import get_db
 from app.models.course import Course
 from app.models.kb import KbChunk, KbDocument
@@ -14,7 +15,6 @@ from app.services.kb_service import delete_document, process_document
 from app.services.rag import embedder, store
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
-ALLOWED_EXT = {".pdf", ".md", ".txt", ".docx"}
 
 router = APIRouter(prefix="/admin/kb", tags=["知识库管理"])
 
@@ -30,13 +30,16 @@ def upload_document(
 ):
     if db.get(Course, course_id) is None:
         raise HTTPException(400, "课程不存在")
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 PDF / Word(docx) / Markdown / TXT")
+    ext = check_extension(file.filename)
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     save_path = UPLOAD_DIR / f"{uuid4().hex}{ext}"
-    save_path.write_bytes(file.file.read())
+    save_upload_stream(file.file, save_path)
+    try:
+        check_magic(save_path, ext)
+    except Exception:
+        save_path.unlink(missing_ok=True)
+        raise
 
     doc = KbDocument(
         title=title,

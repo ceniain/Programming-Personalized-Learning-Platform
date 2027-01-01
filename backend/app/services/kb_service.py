@@ -1,4 +1,5 @@
 """知识库文档处理编排：解析 → 切片 → Embedding → 写 MySQL + Chroma。"""
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -50,7 +51,8 @@ def process_document(db: Session, doc: KbDocument) -> None:
 
 
 def delete_document(db: Session, doc: KbDocument) -> None:
-    """删除文档及其切片：先清 Chroma 向量，再删 MySQL 切片与文档。"""
+    """删除文档及其切片：先清 Chroma 向量，再删 MySQL 切片与文档，并清理磁盘文件。"""
+    file_path = doc.file_path
     chunks = db.query(KbChunk).filter(KbChunk.doc_id == doc.id).all()
     chroma_ids = [c.chroma_id for c in chunks if c.chroma_id]
     store.delete_by_ids(chroma_ids)
@@ -58,3 +60,8 @@ def delete_document(db: Session, doc: KbDocument) -> None:
         db.delete(c)
     db.delete(doc)
     db.commit()
+    if file_path:
+        try:
+            Path(file_path).unlink(missing_ok=True)
+        except Exception:
+            pass

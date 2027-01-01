@@ -2,11 +2,14 @@
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.audit import write_audit
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.db.session import get_db
 from app.models.log import CodeRun
 from app.models.question import Question
@@ -17,13 +20,43 @@ from app.services.sandbox import executor
 
 router = APIRouter(prefix="/code", tags=["代码运行"])
 
+ALLOWED_LANGS = {"python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp"}
+
+
+def _enforce_rate(key: str, limit: int, request: Request, db: Session, user_id: int) -> None:
+    count = limiter.incr(f"rl:{key}:{user_id}", 60)
+    if count > limit:
+        write_audit(
+            db,
+            actor_id=user_id,
+            action="rate_limited",
+            target_type="api",
+            detail={"api": key},
+            ip=(request.client.host if request.client else None),
+        )
+        raise HTTPException(429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
+
+
+def _check_language(language: str) -> None:
+    if language not in ALLOWED_LANGS:
+        raise HTTPException(400, detail=f"不支持的语言：{language}")
+
+
+def _check_cases(cases: list[dict] | None) -> None:
+    for i, c in enumerate(cases or []):
+        if not isinstance(c, dict):
+            raise HTTPException(400, detail=f"第 {i + 1} 条测试用例格式不正确")
+        for key in ("input", "expected"):
+            if len(str(c.get(key, ""))) > 2000:
+                raise HTTPException(400, detail=f"第 {i + 1} 条测试用例过长")
+
 
 class RunRequest(BaseModel):
-    language: str
-    code: str
-    test_cases: list[dict] | None = None
+    language: str = Field(..., max_length=16)
+    code: str = Field(..., min_length=1, max_length=30000)
+    test_cases: list[dict] | None = Field(default=None, max_length=100)
     exercise_id: int | None = None
-    stdin: str | None = None  # 自定义输入（自由运行时喂给程序，供学生自行调试判断）
+    stdin: str | None = Field(default=None, max_length=10000)  # 自定义输入（自由运行时喂给程序，供学生自行调试判断）
 
 
 def _coach_explain(code: str, result: dict, language: str) -> str:
@@ -40,7 +73,10 @@ def _coach_explain(code: str, result: dict, language: str) -> str:
 
 
 @router.post("/run")
-def run(body: RunRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def run(body: RunRequest, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _enforce_rate("code_run", settings.CODE_RUN_PER_MINUTE, request, db, user.id)
+    _check_language(body.language)
+    _check_cases(body.test_cases)
     result = executor.run_code(body.language, body.code, body.test_cases, stdin=body.stdin)
     passed = result.get("passed")  # True / False / None（自由运行不判对错）
 
@@ -111,23 +147,28 @@ def run(body: RunRequest, user: User = Depends(get_current_user), db: Session = 
 
 
 class AnalyzeRequest(BaseModel):
-    language: str
-    code: str
-    stderr: str | None = None
-    stdout: str | None = None
+    language: str = Field(..., max_length=16)
+    code: str = Field(..., min_length=1, max_length=30000)
+    stderr: str | None = Field(default=None, max_length=10000)
+    stdout: str | None = Field(default=None, max_length=10000)
     question_id: int | None = None
-    cases: list[dict] | None = None  # 判分未通过的用例明细
+    cases: list[dict] | None = Field(default=None, max_length=100)  # 判分未通过的用例明细
 
 
 @router.post("/analyze")
 def analyze(
     body: AnalyzeRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """AI 错误分析（多智能体链路 Router → Coach → Guardian）：返回原因、修复建议、知识点与链路信息。"""
     from app.services.agents.analyze import analyze_code_error
     from app.services.behavior import behavior_payload
+
+    _enforce_rate("code_analyze", settings.CODE_ANALYZE_PER_MINUTE, request, db, user.id)
+    _check_language(body.language)
+    _check_cases(body.cases)
 
     parts: list[str] = []
     course_id = None

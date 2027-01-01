@@ -82,3 +82,77 @@ def test_login_lockout_returns_429():
         assert r.status_code == 401, r.text
     r = c.post("/api/v1/auth/login", json={"email": email, "password": "abc12345"})
     assert r.status_code == 429, r.text
+
+
+def _bearer(prefix: str = "sec_user") -> dict:
+    c = TestClient(app)
+    email = _email(prefix)
+    r = c.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def _admin_headers() -> dict:
+    from app.core.jwt import create_access_token
+    from app.db.session import SessionLocal
+    from app.models.user import User
+
+    db = SessionLocal()
+    user = db.query(User).filter(User.role == "admin").first()
+    db.close()
+    return {"Authorization": f"Bearer {create_access_token(user.id, 'admin', user.token_version)}"}
+
+
+def test_security_headers_on_response():
+    r = TestClient(app).get("/health")
+    assert r.headers.get("X-Content-Type-Options") == "nosniff"
+    assert r.headers.get("X-Frame-Options") == "DENY"
+    assert r.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert "default-src 'self'" in r.headers.get("Content-Security-Policy", "")
+
+
+def test_cors_rejects_unknown_origin():
+    r = TestClient(app).options(
+        "/api/v1/auth/login",
+        headers={"Origin": "http://evil.example", "Access-Control-Request-Method": "POST"},
+    )
+    assert r.headers.get("access-control-allow-origin") != "*"
+    assert r.headers.get("access-control-allow-origin") != "http://evil.example"
+
+
+def test_body_size_limit_returns_413():
+    r = TestClient(app).post("/api/v1/auth/login", content=b"x" * (1024 * 1024 + 10))
+    assert r.status_code == 413, r.text
+
+
+def test_input_length_limits():
+    headers = _bearer("sec_len")
+    r = TestClient(app).post("/api/v1/code/run", json={"language": "python", "code": "x" * 30001}, headers=headers)
+    assert r.status_code == 422, r.text
+    r = TestClient(app).post("/api/v1/chat/ask", json={"question": "问" * 2001}, headers=headers)
+    assert r.status_code == 422, r.text
+
+
+def test_upload_rejects_fake_pdf():
+    headers = _admin_headers()
+    c = TestClient(app)
+    courses = c.get("/api/v1/admin/courses", headers=headers).json()
+    course_id = courses[0]["id"] if courses else 1
+    r = c.post(
+        "/api/v1/admin/kb/documents",
+        headers=headers,
+        data={"course_id": str(course_id), "title": "fake"},
+        files={"file": ("fake.pdf", b"not a pdf", "application/pdf")},
+    )
+    assert r.status_code == 400, r.text
+
+
+def test_code_run_rate_limit(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "CODE_RUN_PER_MINUTE", 1)
+    headers = _bearer("sec_rate")
+    c = TestClient(app)
+    r1 = c.post("/api/v1/code/run", json={"language": "python", "code": "print(1)"}, headers=headers)
+    assert r1.status_code == 200, r1.text
+    r2 = c.post("/api/v1/code/run", json={"language": "python", "code": "print(1)"}, headers=headers)
+    assert r2.status_code == 429, r2.text
