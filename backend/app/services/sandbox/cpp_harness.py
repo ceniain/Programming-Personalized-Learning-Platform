@@ -8,11 +8,10 @@
 
 import json
 import re
-import subprocess
 import tempfile
-import time
 from pathlib import Path
 
+from app.services.sandbox import guard
 from app.services.sandbox._judge_runner import _canon, _deep_equal
 
 
@@ -360,49 +359,37 @@ def run_cpp_judge(
         exe = Path(tmp) / "main.exe"
         src.write_text(full_code, encoding="utf-8")
         try:
-            cp = subprocess.run(
-                [gpp, str(src), "-std=c++11", "-o", str(exe)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
+            cp = guard.run_limited([gpp, str(src), "-std=c++11", "-o", str(exe)], timeout=30, limit_resources=False)
         except FileNotFoundError:
             result["compile_error"] = True
             result["stderr"] = f"未找到 C++ 编译器：{gpp}"
             for c in result["cases"]:
                 c["error"] = "未找到 C++ 编译器"
             return result
-        if cp.returncode != 0:
+        if cp["timed_out"]:
             result["compile_error"] = True
-            result["stderr"] = cp.stderr
+            result["stderr"] = "编译超时"
+            for c in result["cases"]:
+                c["error"] = "编译超时"
+            return result
+        if cp["returncode"] != 0:
+            result["compile_error"] = True
+            result["stderr"] = cp["stderr"]
             for c in result["cases"]:
                 c["error"] = "编译错误，请查看 stderr"
             return result
 
-        t0 = time.time()
-        try:
-            proc = subprocess.run(
-                [str(exe)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                cwd=tmp,
-            )
-        except subprocess.TimeoutExpired:
-            result["duration"] = round(time.time() - t0, 3)
-            result["stderr"] = f"运行超时（超过 {timeout} 秒）"
+        r = guard.run_limited([str(exe)], timeout=timeout, cwd=tmp)
+        result["duration"] = r["duration"]
+        if r["timed_out"]:
+            result["stderr"] = r["stderr"] or f"运行超时（超过 {timeout} 秒）"
             for c in result["cases"]:
                 c["error"] = "运行超时"
             return result
-        result["duration"] = round(time.time() - t0, 3)
-        result["stderr"] = proc.stderr[:2000]
+        result["stderr"] = r["stderr"][:2000]
         out_lines = []
         parsed: dict[int, object] = {}
-        for line in proc.stdout.splitlines():
+        for line in r["stdout"].splitlines():
             m = re.match(r"^@@CASE@@(\d+)@@(.*)$", line.strip())
             if m:
                 ci = int(m.group(1))

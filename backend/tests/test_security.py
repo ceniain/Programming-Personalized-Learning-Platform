@@ -146,6 +146,38 @@ def test_upload_rejects_fake_pdf():
     assert r.status_code == 400, r.text
 
 
+def test_sandbox_env_hides_secrets(monkeypatch):
+    from app.services.sandbox import executor
+
+    monkeypatch.setenv("SECRET_KEY", "super-secret-value")
+    r = executor.run_code("python", "import os; print(os.environ.get('SECRET_KEY', 'MISSING'))")
+    assert "super-secret-value" not in r["stdout"]
+    assert "MISSING" in r["stdout"]
+
+
+def test_sandbox_timeout_kills_infinite_loop():
+    from app.services.sandbox import executor
+
+    r = executor.run_code("python", "while True:\n    pass", timeout=2)
+    assert "超时" in r["stderr"]
+
+
+def test_sandbox_output_truncated():
+    from app.services.sandbox import executor
+
+    r = executor.run_code("python", "print('a' * 200000)")
+    assert "截断" in r["stdout"]
+    assert len(r["stdout"]) < 70000
+
+
+def test_detect_suspicious_code():
+    from app.services.sandbox.audit_code import detect_suspicious_code
+
+    flags = detect_suspicious_code("import socket\nimport os\nos.system('dir')\n")
+    assert any("socket" in f for f in flags)
+    assert any("os.system" in f for f in flags)
+
+
 def test_code_run_rate_limit(monkeypatch):
     from app.core.config import settings
 

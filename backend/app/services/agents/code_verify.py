@@ -9,7 +9,6 @@
 import hashlib
 import json
 import re
-import subprocess
 import sys
 import tempfile
 import threading
@@ -17,7 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from app.services.sandbox import executor
+from app.services.sandbox import executor, guard
 
 MAX_BLOCKS = 2
 BLOCK_TIMEOUT = 3.0
@@ -129,57 +128,41 @@ def _verify_native(code: str, language: str, stdin: str | None) -> dict:
         t0 = time.time()
         if not has_main:
             try:
-                proc = subprocess.run(
+                cp = guard.run_limited(
                     [compiler, str(src), *flags, "-fsyntax-only"],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
                     timeout=BLOCK_TIMEOUT,
+                    limit_resources=False,
                 )
-            except subprocess.TimeoutExpired:
-                return _result(language, "timeout", "语法检查超时", time.time() - t0)
             except FileNotFoundError:
                 return _result(language, "skipped", f"未找到编译器：{compiler}", time.time() - t0)
             dur = time.time() - t0
-            if proc.returncode != 0:
-                first = next((ln for ln in (proc.stderr or "").splitlines() if "error" in ln.lower()), "")
-                return _result(language, "failed", first or (proc.stderr or "语法检查失败")[:200], dur)
+            if cp["timed_out"]:
+                return _result(language, "timeout", "语法检查超时", dur)
+            if cp["returncode"] != 0:
+                first = next((ln for ln in (cp["stderr"] or "").splitlines() if "error" in ln.lower()), "")
+                return _result(language, "failed", first or (cp["stderr"] or "语法检查失败")[:200], dur)
             return _result(language, "syntax_ok", "语法检查通过（片段未运行）", dur)
 
         exe = Path(tmp) / "verify.exe"
         try:
-            comp = subprocess.run(
+            cp = guard.run_limited(
                 [compiler, str(src), *flags, "-o", str(exe)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=BLOCK_TIMEOUT,
+                limit_resources=False,
             )
-        except subprocess.TimeoutExpired:
-            return _result(language, "timeout", "编译超时", time.time() - t0)
         except FileNotFoundError:
             return _result(language, "skipped", f"未找到编译器：{compiler}", time.time() - t0)
-        if comp.returncode != 0:
-            first = next((ln for ln in (comp.stderr or "").splitlines() if "error" in ln.lower()), "")
-            return _result(language, "failed", first or (comp.stderr or "编译失败")[:200], time.time() - t0)
-        try:
-            run = subprocess.run(
-                [str(exe)],
-                input=stdin or "",
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=BLOCK_TIMEOUT,
-                cwd=tmp,
-            )
-        except subprocess.TimeoutExpired:
-            return _result(language, "timeout", "运行超时", time.time() - t0)
+        if cp["timed_out"]:
+            return _result(language, "timeout", "编译超时", time.time() - t0)
+        if cp["returncode"] != 0:
+            first = next((ln for ln in (cp["stderr"] or "").splitlines() if "error" in ln.lower()), "")
+            return _result(language, "failed", first or (cp["stderr"] or "编译失败")[:200], time.time() - t0)
+        r = guard.run_limited([str(exe)], input_text=stdin or "", timeout=BLOCK_TIMEOUT, cwd=tmp)
         dur = time.time() - t0
-        if run.returncode != 0:
-            msg = (run.stderr or run.stdout or f"退出码 {run.returncode}").strip()
+        if r["timed_out"]:
+            return _result(language, "timeout", "运行超时", dur)
+        if r["returncode"] != 0:
+            msg = (r["stderr"] or r["stdout"] or f"退出码 {r['returncode']}").strip()
             return _result(language, "failed", msg.splitlines()[0] if msg else "运行失败", dur)
         return _result(language, "passed", "编译运行通过", dur)
 

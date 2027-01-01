@@ -139,6 +139,22 @@ def run(body: RunRequest, request: Request, user: User = Depends(get_current_use
     db.add(run)
     db.commit()
 
+    # V1.15 安全审计：Python 代码危险调用静态扫描（仅记录，不阻断）
+    if body.language in ("python", "python3"):
+        from app.services.sandbox.audit_code import detect_suspicious_code
+
+        flags = detect_suspicious_code(body.code)
+        if flags:
+            write_audit(
+                db,
+                actor_id=user.id,
+                action="code_suspicious",
+                target_type="code_run",
+                target_id=run.id,
+                detail={"flags": flags[:10], "language": body.language},
+                ip=(request.client.host if request.client else None),
+            )
+
     return {
         **result,
         "coach_feedback": feedback,

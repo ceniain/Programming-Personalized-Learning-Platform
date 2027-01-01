@@ -9,13 +9,12 @@
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 from app.core.config import settings
+from app.services.sandbox import guard
 
 RUNNER_PATH = Path(__file__).with_name("_judge_runner.py")
 
@@ -154,23 +153,16 @@ def _run_python_free(code: str, timeout: int, stdin: str | None = None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         py_file = Path(tmp) / "main.py"
         py_file.write_text(code, encoding="utf-8")
-        t0 = time.time()
-        try:
-            proc = subprocess.run(
-                [sys.executable, str(py_file)],
-                input=stdin or "",
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                cwd=tmp,
-            )
-            out["stdout"] = proc.stdout
-            out["stderr"] = proc.stderr
-        except subprocess.TimeoutExpired:
-            out["stderr"] = f"运行超时（超过 {timeout} 秒）"
-        out["duration"] = round(time.time() - t0, 3)
+        r = guard.run_limited(
+            [sys.executable, str(py_file)],
+            input_text=stdin or "",
+            timeout=timeout,
+            cwd=tmp,
+            python_isolated=True,
+        )
+        out["stdout"] = r["stdout"]
+        out["stderr"] = r["stderr"]
+        out["duration"] = r["duration"]
     return out
 
 
@@ -179,24 +171,16 @@ def _run_python_stdin_case(code: str, case: dict, timeout: int) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         py_file = Path(tmp) / "main.py"
         py_file.write_text(code, encoding="utf-8")
-        t0 = time.time()
-        try:
-            proc = subprocess.run(
-                [sys.executable, str(py_file)],
-                input=case.get("input", ""),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                cwd=tmp,
-            )
-            dur = time.time() - t0
-            expected = case.get("expected")
-            passed = proc.returncode == 0 and proc.stdout.strip() == str(expected).strip()
-            return {"passed": passed, "stdout": proc.stdout, "stderr": proc.stderr, "duration": dur}
-        except subprocess.TimeoutExpired:
-            return {"passed": False, "stdout": "", "stderr": f"运行超时（超过 {timeout} 秒）", "duration": time.time() - t0}
+        r = guard.run_limited(
+            [sys.executable, str(py_file)],
+            input_text=case.get("input", ""),
+            timeout=timeout,
+            cwd=tmp,
+            python_isolated=True,
+        )
+        expected = case.get("expected")
+        passed = (not r["timed_out"]) and r["returncode"] == 0 and r["stdout"].strip() == str(expected).strip()
+        return {"passed": passed, "stdout": r["stdout"], "stderr": r["stderr"], "duration": r["duration"]}
 
 
 def _run_python_judge(code: str, cases: list[dict], timeout: int, entry: str | None) -> dict:
@@ -213,33 +197,28 @@ def _run_python_judge(code: str, cases: list[dict], timeout: int, entry: str | N
         case_entry = next((c.get("entry") for c in cases if c.get("entry")), None) or entry
         cfg_file.write_text(json.dumps({"cases": cases, "entry": case_entry}, ensure_ascii=False), encoding="utf-8")
 
-        t0 = time.time()
-        try:
-            proc = subprocess.run(
-                [sys.executable, str(runner_file), str(cfg_file), str(sol_file)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                cwd=tmp,
-            )
-        except subprocess.TimeoutExpired:
-            result["duration"] = round(time.time() - t0, 3)
+        r = guard.run_limited(
+            [sys.executable, str(runner_file), str(cfg_file), str(sol_file)],
+            timeout=timeout,
+            cwd=tmp,
+            python_isolated=True,
+        )
+        result["duration"] = r["duration"]
+        if r["timed_out"]:
             result["stderr"] = f"运行超时（超过 {timeout} 秒）"
             result["cases"] = [{"passed": False, "got": None, "expected": c.get("expected"), "error": "运行超时"} for c in cases]
             return result
-        result["duration"] = round(time.time() - t0, 3)
 
         try:
-            payload = json.loads(proc.stdout)
+            payload = json.loads(r["stdout"])
         except Exception:
-            result["stderr"] = (proc.stderr or proc.stdout or "判分运行器无输出")[:2000]
+            result["stderr"] = (r["stderr"] or r["stdout"] or "判分运行器无输出")[:2000]
             result["cases"] = [{"passed": False, "got": None, "expected": c.get("expected"), "error": "判分运行器异常"} for c in cases]
             return result
 
         result["stdout"] = payload.get("stdout", "")
         result["stderr"] = payload.get("stderr", "")
+        # 若判分运行器因超时/异常退出且无 payload，则在上方已返回
         for item in payload.get("results", []):
             result["cases"].append(
                 {
@@ -319,13 +298,10 @@ def _run_native(
         exe = Path(tmp) / "main.exe"
 
         try:
-            compile_proc = subprocess.run(
+            cp = guard.run_limited(
                 [compiler, str(src_file), *flags, "-o", str(exe)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=30,
+                limit_resources=False,
             )
         except FileNotFoundError:
             out["stderr"] = f"未找到 {lang_name} 编译器：{compiler}，请安装 MinGW 或配置 GCC_PATH / GPP_PATH"
@@ -333,31 +309,23 @@ def _run_native(
             out["passed"] = False
             return out
 
-        if compile_proc.returncode != 0:
-            out["stderr"] = compile_proc.stderr
+        if cp["timed_out"]:
+            out["stderr"] = "编译超时"
+            out["compile_error"] = True
+            out["passed"] = False
+            return out
+        if cp["returncode"] != 0:
+            out["stderr"] = cp["stderr"]
             out["compile_error"] = True
             out["passed"] = False
             return out
 
         # 无测试用例：自由练习（只编译运行、不判对错，支持自定义 stdin）
         if not test_cases:
-            t0 = time.time()
-            try:
-                proc = subprocess.run(
-                    [str(exe)],
-                    input=stdin or "",
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=timeout,
-                    cwd=tmp,
-                )
-                out["stdout"] = proc.stdout
-                out["stderr"] = proc.stderr
-            except subprocess.TimeoutExpired:
-                out["stderr"] = f"运行超时（超过 {timeout} 秒）"
-            out["duration"] = round(time.time() - t0, 3)
+            r = guard.run_limited([str(exe)], input_text=stdin or "", timeout=timeout, cwd=tmp)
+            out["stdout"] = r["stdout"]
+            out["stderr"] = r["stderr"]
+            out["duration"] = r["duration"]
             return out
 
         # 输入输出判分
@@ -368,28 +336,17 @@ def _run_native(
             if classify_case(tc) != "stdin":
                 case_results.append({"passed": False, "got": None, "expected": tc.get("expected"), "error": f"{lang_name} 仅支持输入输出测试用例"})
                 continue
-            try:
-                t0 = time.time()
-                proc = subprocess.run(
-                    [str(exe)],
-                    input=tc.get("input", ""),
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=timeout,
-                    cwd=tmp,
-                )
-                total_dur += time.time() - t0
-                outs.append(proc.stdout)
-                errs.append(proc.stderr)
-                ok = proc.returncode == 0 and proc.stdout.strip() == str(tc.get("expected")).strip()
-                case_results.append({"passed": ok, "got": proc.stdout.strip()[:200], "expected": str(tc.get("expected", ""))[:200], "error": None})
-                if ok:
-                    passed_count += 1
-            except subprocess.TimeoutExpired:
-                errs.append(f"运行超时（超过 {timeout} 秒）")
+            r = guard.run_limited([str(exe)], input_text=tc.get("input", ""), timeout=timeout, cwd=tmp)
+            total_dur += r["duration"]
+            outs.append(r["stdout"])
+            errs.append(r["stderr"])
+            if r["timed_out"]:
                 case_results.append({"passed": False, "got": None, "expected": tc.get("expected"), "error": "运行超时"})
+                continue
+            ok = r["returncode"] == 0 and r["stdout"].strip() == str(tc.get("expected")).strip()
+            case_results.append({"passed": ok, "got": r["stdout"].strip()[:200], "expected": str(tc.get("expected", ""))[:200], "error": None})
+            if ok:
+                passed_count += 1
 
         out.update(
             passed=passed_count == len(test_cases),
