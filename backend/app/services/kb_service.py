@@ -48,6 +48,12 @@ def process_document(db: Session, doc: KbDocument) -> None:
         doc.status = "failed"
         doc.error_msg = str(e)
         db.commit()
+        # 处理失败且无重试入口，清理磁盘残留文件
+        if doc.file_path:
+            try:
+                Path(doc.file_path).unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 def delete_document(db: Session, doc: KbDocument) -> None:

@@ -3,11 +3,14 @@
 import json
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.audit import write_audit
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.db.session import get_db
 from app.models.course import Course, KnowledgePoint, KnowledgeRelation
 from app.models.enrollment import UserCourseEnrollment
@@ -31,19 +34,26 @@ class EnrollRequest(BaseModel):
 
 class OnboardingSubmit(BaseModel):
     course_id: int
-    answers: list[dict]  # [{question_id, selected}]
+    answers: list[dict] = Field(..., max_length=100)  # [{question_id, selected}]
+
+
+SUPPORTED_LANGUAGES = ("python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp")
 
 
 class AnswerSubmit(BaseModel):
     question_id: int
-    selected: str | None = None
-    code: str | None = None
-    source: str | None = None  # onboarding / node / ide / retry
-    stdin: str | None = None  # 自由练习时的自定义输入
-    language: str | None = None  # 正式判分所选语言（python / c / cpp / java），缺省用题目语言
+    selected: str | None = Field(default=None, max_length=2000)
+    code: str | None = Field(default=None, max_length=30000)
+    source: str | None = Field(default=None, max_length=32)  # onboarding / node / ide / retry
+    stdin: str | None = Field(default=None, max_length=10000)  # 自由练习时的自定义输入
+    language: str | None = Field(default=None, max_length=16)  # 正式判分所选语言，缺省用题目语言
 
-
-SUPPORTED_LANGUAGES = ("python", "python3", "c", "cpp", "java", "javascript", "typescript", "csharp")
+    @field_validator("language")
+    @classmethod
+    def check_language(cls, v: str | None) -> str | None:
+        if v is not None and v not in SUPPORTED_LANGUAGES:
+            raise ValueError("不支持的语言")
+        return v
 
 
 def _starters_by_language(q: Question, cases: list[dict]) -> dict:
@@ -340,7 +350,18 @@ def _update_sm2(db: Session, user_id: int, course_id: int, kp_id: int, passed: b
 
 
 @router.post("/answer/submit")
-def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def submit_answer(body: AnswerSubmit, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else None
+    if limiter.incr(f"rl:answer_submit:{user.id}", 60) > settings.CODE_RUN_PER_MINUTE:
+        write_audit(
+            db,
+            actor_id=user.id,
+            action="rate_limited",
+            target_type="api",
+            detail={"api": "answer_submit"},
+            ip=client_ip,
+        )
+        raise HTTPException(429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
     q = db.get(Question, body.question_id)
     if q is None:
         raise HTTPException(404, "题目不存在")
@@ -351,6 +372,21 @@ def submit_answer(body: AnswerSubmit, user: User = Depends(get_current_user), db
     if q.type == "code":
         test_cases = json.loads(q.test_cases_json) if q.test_cases_json else None
         judge_lang = body.language if body.language in SUPPORTED_LANGUAGES else (q.language or "python")
+        if judge_lang in ("python", "python3"):
+            from app.services.sandbox.audit_code import detect_suspicious_code
+
+            flags = detect_suspicious_code(body.code or "")
+            if flags and settings.SANDBOX_BLOCK_SUSPICIOUS:
+                write_audit(
+                    db,
+                    actor_id=user.id,
+                    action="code_blocked",
+                    target_type="question",
+                    target_id=q.id,
+                    detail={"flags": flags[:10], "language": judge_lang},
+                    ip=client_ip,
+                )
+                raise HTTPException(400, detail="检测到危险的系统或网络调用，已阻止执行")
         result = executor.run_code(
             judge_lang,
             body.code or "",

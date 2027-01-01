@@ -13,7 +13,7 @@
 | 前端页面 | http://localhost:5173 |
 | 后端接口文档（Swagger） | http://localhost:8000/docs |
 | 管理员账号 | `admin@example.com` / `admin123` |
-| 演示学生账号 | `demo@example.com` / `123456` |
+| 演示学生账号 | `demo@example.com` / `Demo12345` |
 
 **菜单路径**
 

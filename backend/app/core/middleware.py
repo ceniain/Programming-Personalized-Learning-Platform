@@ -105,19 +105,25 @@ class AdminAuditMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request, call_next):
         response = await call_next(request)
-        if request.method in UNSAFE_METHODS and request.url.path.startswith("/api/v1/admin") and response.status_code < 400:
+        if request.method in UNSAFE_METHODS and request.url.path.startswith("/api/v1/admin"):
             route = request.scope.get("route")
             pattern = getattr(route, "path", "")
             entry = AUDIT_ROUTES.get((request.method, pattern))
             if entry and request.url.path not in ("/api/v1/admin/kb/test-retrieval",):
                 actor_id = _actor_from_request(request)
                 if actor_id is not None:
+                    ok = response.status_code < 400
                     action, target_type, param = entry
+                    if not ok:
+                        action = "admin_action_denied"
                     raw_id = request.path_params.get(param) if param else None
                     try:
                         target_id = int(raw_id) if raw_id is not None else None
                     except Exception:
                         target_id = None
+                    detail = {"method": request.method, "path": request.url.path, "status": response.status_code}
+                    if not ok:
+                        detail["attempted_action"] = entry[0]
                     db = SessionLocal()
                     try:
                         write_audit(
@@ -126,7 +132,7 @@ class AdminAuditMiddleware(BaseHTTPMiddleware):
                             action=action,
                             target_type=target_type,
                             target_id=target_id,
-                            detail={"method": request.method, "path": request.url.path, "status": response.status_code},
+                            detail=detail,
                             ip=(request.client.host if request.client else None),
                             user_agent=request.headers.get("user-agent"),
                         )

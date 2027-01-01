@@ -33,7 +33,7 @@ def _admin_token() -> str:
         db.commit()
         db.refresh(user)
     db.close()
-    return create_access_token(user.id, "admin")
+    return create_access_token(user.id, "admin", int(user.token_version or 0))
 
 
 def _python_course_id() -> int:

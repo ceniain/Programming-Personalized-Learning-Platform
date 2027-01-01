@@ -77,6 +77,22 @@ def run(body: RunRequest, request: Request, user: User = Depends(get_current_use
     _enforce_rate("code_run", settings.CODE_RUN_PER_MINUTE, request, db, user.id)
     _check_language(body.language)
     _check_cases(body.test_cases)
+    client_ip = request.client.host if request.client else None
+    suspicious_flags: list[str] = []
+    if body.language in ("python", "python3"):
+        from app.services.sandbox.audit_code import detect_suspicious_code
+
+        suspicious_flags = detect_suspicious_code(body.code)
+        if suspicious_flags and settings.SANDBOX_BLOCK_SUSPICIOUS:
+            write_audit(
+                db,
+                actor_id=user.id,
+                action="code_blocked",
+                target_type="code_run",
+                detail={"flags": suspicious_flags[:10], "language": body.language},
+                ip=client_ip,
+            )
+            raise HTTPException(400, detail="检测到危险的系统或网络调用，已阻止执行")
     result = executor.run_code(body.language, body.code, body.test_cases, stdin=body.stdin)
     passed = result.get("passed")  # True / False / None（自由运行不判对错）
 
@@ -139,21 +155,17 @@ def run(body: RunRequest, request: Request, user: User = Depends(get_current_use
     db.add(run)
     db.commit()
 
-    # V1.15 安全审计：Python 代码危险调用静态扫描（仅记录，不阻断）
-    if body.language in ("python", "python3"):
-        from app.services.sandbox.audit_code import detect_suspicious_code
-
-        flags = detect_suspicious_code(body.code)
-        if flags:
-            write_audit(
-                db,
-                actor_id=user.id,
-                action="code_suspicious",
-                target_type="code_run",
-                target_id=run.id,
-                detail={"flags": flags[:10], "language": body.language},
-                ip=(request.client.host if request.client else None),
-            )
+    # V1.15 安全审计：记录命中危险调用但未达阻断条件（或阻断关闭）的代码
+    if suspicious_flags:
+        write_audit(
+            db,
+            actor_id=user.id,
+            action="code_suspicious",
+            target_type="code_run",
+            target_id=run.id,
+            detail={"flags": suspicious_flags[:10], "language": body.language},
+            ip=client_ip,
+        )
 
     return {
         **result,

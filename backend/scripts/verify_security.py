@@ -42,7 +42,7 @@ def main() -> int:
     check("弱密码注册被拒", r.status_code == 422, f"status={r.status_code}")
 
     # 4. 演示账号登录：HttpOnly Cookie + CSRF Cookie
-    r = c.post("/auth/login", json={"email": "demo@example.com", "password": "123456"})
+    r = c.post("/auth/login", json={"email": "demo@example.com", "password": "Demo12345"})
     set_cookie = " ; ".join(r.headers.get_list("set-cookie")).lower()
     check(
         "登录写入 HttpOnly access_token 与 csrf_token",
@@ -58,10 +58,12 @@ def main() -> int:
     r = c.post("/auth/change-password", json={"old_password": "x", "new_password": "abc12345"})
     check("缺失 CSRF 头的 POST 返回 403", r.status_code == 403, f"status={r.status_code}")
 
-    # 7. 带合法 CSRF 头可正常完成登出
+    # 7. 带合法 CSRF 头可正常完成登出，且旧 Cookie 重放失效（服务端吊销）
     csrf = c.cookies.get("csrf_token") or ""
+    old_cookies = dict(c.cookies)
     r = c.post("/auth/logout", headers={"X-CSRF-Token": csrf})
-    check("携带 CSRF 头登出成功", r.status_code == 200 and c.get("/auth/me").status_code == 401)
+    replay = httpx.Client(base_url=BASE + "/api/v1", cookies=old_cookies, timeout=20)
+    check("携带 CSRF 头登出成功且旧令牌被吊销", r.status_code == 200 and replay.get("/auth/me").status_code == 401)
 
     # 8. 沙箱环境变量隔离（本地导入校验，不依赖服务）
     try:
@@ -73,6 +75,10 @@ def main() -> int:
 
         rr = executor.run_code("python", "import os; print(os.environ.get('SECRET_KEY', 'MISSING'))")
         check("沙箱内读不到 SECRET_KEY", "MISSING" in rr["stdout"], rr["stdout"].strip()[:60])
+        rr = executor.run_code("python", "print(open(r'd:/over2/backend/.env').read()[:10])")
+        check("沙箱阻断越界文件读取", "沙箱拦截" in rr["stderr"], rr["stderr"].strip()[:60])
+        rr = executor.run_code("python", "import socket; print(1)")
+        check("沙箱阻断危险模块导入", "沙箱拦截" in rr["stderr"], rr["stderr"].strip()[:60])
     except Exception as e:  # pragma: no cover
         check("沙箱内读不到 SECRET_KEY", False, str(e)[:100])
 

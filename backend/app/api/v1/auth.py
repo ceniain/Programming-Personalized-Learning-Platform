@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.audit import write_audit
 from app.core.config import settings
-from app.core.jwt import create_access_token
+from app.core.jwt import create_access_token, decode_token
 from app.core.rate_limit import limiter
 from app.core.security import hash_password, verify_password
 from app.db.session import get_db
@@ -16,6 +16,12 @@ from app.schemas.auth import ChangePasswordRequest, LoginRequest, RegisterReques
 router = APIRouter(prefix="/auth", tags=["认证"])
 
 COOKIE_MAX_AGE = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+# 用户不存在时也执行一次 bcrypt 校验，避免通过响应时间枚举邮箱
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+
+
+def _token_out(token: str) -> str:
+    return token if settings.EXPOSE_ACCESS_TOKEN else ""
 
 
 def _client_ip(request: Request) -> str:
@@ -76,7 +82,7 @@ def register(body: RegisterRequest, response: Response, request: Request, db: Se
         ip=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
-    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=_token_out(token), user=UserOut.model_validate(user))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -94,7 +100,12 @@ def login(body: LoginRequest, response: Response, request: Request, db: Session 
         )
 
     user = db.query(User).filter(User.email == email).first()
-    if user is None or not verify_password(body.password, user.password_hash):
+    if user is None:
+        verify_password(body.password, _DUMMY_HASH)
+        pw_ok = False
+    else:
+        pw_ok = verify_password(body.password, user.password_hash)
+    if not pw_ok:
         cnt = limiter.incr(fail_key, settings.LOGIN_WINDOW_SECONDS)
         if cnt >= settings.LOGIN_MAX_FAILURES:
             limiter.incr(lock_key, settings.LOGIN_LOCK_SECONDS)
@@ -127,11 +138,34 @@ def login(body: LoginRequest, response: Response, request: Request, db: Session 
         ip=ip,
         user_agent=request.headers.get("user-agent"),
     )
-    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=_token_out(token), user=UserOut.model_validate(user))
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    # 登出时使 token_version + 1，服务端立即吊销当前令牌
+    token = request.cookies.get(settings.COOKIE_NAME)
+    auth = request.headers.get("authorization", "")
+    if not token and auth.lower().startswith("bearer "):
+        token = auth[7:].strip()
+    if token:
+        try:
+            user_id = int(decode_token(token)["sub"])
+            user = db.get(User, user_id)
+            if user is not None:
+                user.token_version = int(user.token_version or 0) + 1
+                db.commit()
+                write_audit(
+                    db,
+                    actor_id=user.id,
+                    action="auth_logout",
+                    target_type="user",
+                    target_id=user.id,
+                    ip=_client_ip(request),
+                    user_agent=request.headers.get("user-agent"),
+                )
+        except Exception:
+            pass
     response.delete_cookie(settings.COOKIE_NAME, path="/api")
     response.delete_cookie(settings.CSRF_COOKIE_NAME, path="/")
     return {"ok": True}

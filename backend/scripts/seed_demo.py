@@ -29,7 +29,7 @@ UPLOAD_DIR = Path(__file__).resolve().parent.parent / "app" / "uploads"
 UPLOADS_DIR = Path(__file__).resolve().parent.parent.parent / ".uploads"
 
 DEMO_STUDENT_EMAIL = "demo@example.com"
-DEMO_STUDENT_PASSWORD = "123456"
+DEMO_STUDENT_PASSWORD = "Demo12345"
 
 # ==================== 入学测评题库（每门课程 12 题，概念题由 .uploads 题库提取） ====================
 

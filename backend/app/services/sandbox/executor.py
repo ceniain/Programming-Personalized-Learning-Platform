@@ -16,6 +16,8 @@ from pathlib import Path
 from app.core.config import settings
 from app.services.sandbox import guard
 
+PY_GUARD = Path(__file__).with_name("python_guard.py")
+
 RUNNER_PATH = Path(__file__).with_name("_judge_runner.py")
 
 
@@ -154,7 +156,7 @@ def _run_python_free(code: str, timeout: int, stdin: str | None = None) -> dict:
         py_file = Path(tmp) / "main.py"
         py_file.write_text(code, encoding="utf-8")
         r = guard.run_limited(
-            [sys.executable, str(py_file)],
+            [sys.executable, str(PY_GUARD), str(py_file)],
             input_text=stdin or "",
             timeout=timeout,
             cwd=tmp,
@@ -172,7 +174,7 @@ def _run_python_stdin_case(code: str, case: dict, timeout: int) -> dict:
         py_file = Path(tmp) / "main.py"
         py_file.write_text(code, encoding="utf-8")
         r = guard.run_limited(
-            [sys.executable, str(py_file)],
+            [sys.executable, str(PY_GUARD), str(py_file)],
             input_text=case.get("input", ""),
             timeout=timeout,
             cwd=tmp,
@@ -198,7 +200,7 @@ def _run_python_judge(code: str, cases: list[dict], timeout: int, entry: str | N
         cfg_file.write_text(json.dumps({"cases": cases, "entry": case_entry}, ensure_ascii=False), encoding="utf-8")
 
         r = guard.run_limited(
-            [sys.executable, str(runner_file), str(cfg_file), str(sol_file)],
+            [sys.executable, str(PY_GUARD), str(runner_file), str(cfg_file), str(sol_file)],
             timeout=timeout,
             cwd=tmp,
             python_isolated=True,

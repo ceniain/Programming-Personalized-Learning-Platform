@@ -27,8 +27,12 @@ def check_magic(path: Path, ext: str) -> None:
             raise HTTPException(400, "文件内容与 docx 格式不符")
         try:
             with zipfile.ZipFile(path) as z:
-                if not any(n.startswith("word/") for n in z.namelist()):
+                infos = z.infolist()
+                if not any(n.filename.startswith("word/") for n in infos):
                     raise HTTPException(400, "文件内容与 docx 格式不符")
+                # 防 zip 炸弹：限制条目数量与解压后总大小
+                if len(infos) > 2000 or sum(i.file_size for i in infos) > 100 * 1024 * 1024:
+                    raise HTTPException(400, "docx 文件内部结构过大，已拒绝")
         except zipfile.BadZipFile:
             raise HTTPException(400, "文件内容与 docx 格式不符")
     if ext in (".md", ".txt"):

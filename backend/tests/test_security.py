@@ -1,6 +1,7 @@
 """V1.15 安全回归测试：认证、Cookie/CSRF、令牌吊销与登录限流。"""
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -228,6 +229,82 @@ def test_admin_toggle_revokes_token_and_writes_audit():
         assert log is not None
     finally:
         db.close()
+
+
+def test_logout_revokes_token_server_side():
+    c = TestClient(app)
+    email = _email("sec_logout_revoke")
+    r = c.post("/api/v1/auth/register", json={"email": email, "password": "abc12345"})
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert TestClient(app).get("/api/v1/auth/me", headers=headers).status_code == 200
+    r = c.post("/api/v1/auth/logout", headers=headers)
+    assert r.status_code == 200, r.text
+    # 登出后旧令牌被服务端吊销，重放也无效
+    assert TestClient(app).get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_code_run_blocks_suspicious_python():
+    headers = _bearer("sec_block")
+    r = TestClient(app).post(
+        "/api/v1/code/run",
+        json={"language": "python", "code": "import socket\nprint(1)"},
+        headers=headers,
+    )
+    assert r.status_code == 400, r.text
+    assert "阻止执行" in r.json().get("detail", "")
+
+
+def test_python_guard_blocks_file_and_socket(tmp_path=None):
+    from app.services.sandbox import executor
+
+    r = executor.run_code("python", "print(open(r'd:/over2/backend/.env').read()[:20])")
+    assert "沙箱拦截" in r.get("stderr", ""), r
+    r = executor.run_code("python", "import socket\nprint(socket.gethostname())")
+    assert "沙箱拦截" in r.get("stderr", ""), r
+
+
+def test_answer_submit_input_bounds():
+    headers = _bearer("sec_bound")
+    c = TestClient(app)
+    r = c.post("/api/v1/student/answer/submit", json={"question_id": 1, "language": "ruby"}, headers=headers)
+    assert r.status_code == 422, r.text
+    r = c.post(
+        "/api/v1/student/answer/submit",
+        json={"question_id": 1, "code": "a" * 30001, "source": "ide"},
+        headers=headers,
+    )
+    assert r.status_code == 422, r.text
+
+
+def test_admin_denied_action_writes_audit():
+    from app.db.session import SessionLocal
+    from app.models.audit import AuditLog
+
+    email = _email("sec_deny")
+    token = TestClient(app).post("/api/v1/auth/register", json={"email": email, "password": "abc12345"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    r = TestClient(app).post("/api/v1/admin/courses", json={"name": "x", "code": "x"}, headers=headers)
+    assert r.status_code == 403, r.text
+    db = SessionLocal()
+    try:
+        log = db.query(AuditLog).filter(AuditLog.action == "admin_action_denied").order_by(AuditLog.id.desc()).first()
+        assert log is not None
+        assert (log.detail or "").find("admin_course_create") >= 0
+    finally:
+        db.close()
+
+
+def test_production_security_settings_enforced(monkeypatch):
+    from app.core.config import settings, validate_security_settings
+
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "COOKIE_SECURE", False)
+    monkeypatch.setattr(settings, "ALLOW_BEARER_TOKEN", True)
+    monkeypatch.setattr(settings, "EXPOSE_ACCESS_TOKEN", True)
+    with pytest.raises(RuntimeError) as exc:
+        validate_security_settings()
+    assert "生产环境安全配置不完整" in str(exc.value)
 
 
 def test_code_run_rate_limit(monkeypatch):

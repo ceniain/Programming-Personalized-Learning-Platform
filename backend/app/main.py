@@ -19,13 +19,30 @@ from app.core.middleware import (
 app = FastAPI(title=settings.APP_NAME, version="0.1.0")
 
 logger = logging.getLogger("app")
-if not any(isinstance(f, SecretFilter) for f in logging.getLogger().filters):
-    logging.getLogger().addFilter(SecretFilter())
+
+
+def _install_log_redaction() -> None:
+    """把脱敏过滤器挂到 root 的 handler 以及关键子 logger 上，确保第三方/子模块日志也被脱敏。"""
+    flt = SecretFilter()
+    root = logging.getLogger()
+    if not any(isinstance(f, SecretFilter) for f in root.filters):
+        root.addFilter(flt)
+    for handler in root.handlers:
+        if not any(isinstance(f, SecretFilter) for f in handler.filters):
+            handler.addFilter(flt)
+    for name in ("uvicorn", "uvicorn.access", "uvicorn.error", "app"):
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, SecretFilter) for f in lg.filters):
+            lg.addFilter(flt)
+
+
+_install_log_redaction()
 
 
 @app.on_event("startup")
 def on_startup() -> None:
     validate_security_settings()
+    _install_log_redaction()
 
 
 # 中间件顺序：后注册的先执行（最外层为 CORS，其次安全响应头）

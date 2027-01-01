@@ -1,7 +1,10 @@
 """审计日志写入：记录管理员敏感操作与登录/限流等安全事件。"""
 import json
+import logging
 
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("app.audit")
 
 from app.models.audit import AuditLog
 from app.models.user import User
@@ -33,4 +36,5 @@ def write_audit(
         )
         db.commit()
     except Exception:
+        logger.exception("审计日志写入失败 action=%s actor_id=%s", action, actor_id)
         db.rollback()

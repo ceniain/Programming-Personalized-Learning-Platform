@@ -32,7 +32,7 @@ def _admin_token() -> str:
 
     from app.core.jwt import create_access_token
 
-    return create_access_token(user.id, "admin")
+    return create_access_token(user.id, "admin", int(user.token_version or 0))
 
 
 # ---------- 单元测试：切片 ----------

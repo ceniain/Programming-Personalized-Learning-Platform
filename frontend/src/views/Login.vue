@@ -68,7 +68,7 @@
             </el-button>
           </el-form>
 
-          <div class="form-tip">注册密码需至少 8 位且同时包含字母和数字 · 演示账号：demo@example.com / 123456</div>
+          <div class="form-tip">注册密码需至少 8 位且同时包含字母和数字 · 演示账号：demo@example.com / Demo12345</div>
         </el-card>
       </section>
     </div>
