@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, SmallInteger, String
+from sqlalchemy import BigInteger, Column, DateTime, Integer, SmallInteger, String
 
 from app.db.session import Base
 
@@ -16,4 +16,5 @@ class User(Base):
     role = Column(String(16), nullable=False, default="student")  # 'student' | 'admin'
     nickname = Column(String(64), nullable=True)
     status = Column(SmallInteger, nullable=False, default=1)  # 1 启用 / 0 禁用
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")  # 令牌版本，变更后旧令牌失效
     created_at = Column(DateTime, nullable=False, default=datetime.now)

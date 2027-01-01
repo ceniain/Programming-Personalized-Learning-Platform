@@ -1,3 +1,4 @@
+from app.models.audit import AuditLog
 from app.models.course import Course, KnowledgePoint, KnowledgeRelation, PathTemplate
 from app.models.enrollment import UserCourseEnrollment
 from app.models.kb import KbChunk, KbDocument
@@ -28,4 +29,5 @@ __all__ = [
     "AnswerRecord",
     "Message",
     "TempPlan",
+    "AuditLog",
 ]
