@@ -298,6 +298,7 @@ export async function askStream(
     citations?: ChatCitation[]
     context?: ChatContextMeta
     temp_plan?: TempPlanMeta | null
+    kb_miss?: boolean
     qa_log_id?: number | null
     verify_pending?: boolean
   }) => void,
@@ -336,6 +337,7 @@ export async function askStream(
             citations: obj.citations || [],
             context: obj.context || {},
             temp_plan: obj.temp_plan || null,
+            kb_miss: !!obj.kb_miss,
             qa_log_id: obj.qa_log_id ?? null,
             verify_pending: !!obj.verify_pending,
           })
@@ -352,6 +354,9 @@ export interface StudentMessage {
   id: number
   question_id: number | null
   question_title: string | null
+  kind?: 'question' | 'kb_miss'
+  course_id?: number | null
+  course_name?: string | null
   content: string
   admin_reply: string | null
   status: 'pending' | 'replied'
@@ -359,7 +364,12 @@ export interface StudentMessage {
   replied_at: string | null
 }
 
-export async function createMessage(payload: { question_id?: number | null; content: string }) {
+export async function createMessage(payload: {
+  question_id?: number | null
+  kind?: 'question' | 'kb_miss'
+  course_id?: number | null
+  content: string
+}) {
   const { data } = await http.post('/student/messages', payload)
   return data as StudentMessage
 }

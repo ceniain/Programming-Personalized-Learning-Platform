@@ -81,6 +81,7 @@ def ask(body: AskRequest, request: Request, user: User = Depends(get_current_use
 
         context_meta = state.get("context_meta") or {}
         temp_plan = state.get("temp_plan") or None
+        kb_miss = bool(state.get("kb_miss")) and not retrieved_chunks
 
         # 审计日志入库（捕获 log_id 供异步验证回写与前端轮询）
         language_hint = None
@@ -105,7 +106,7 @@ def ask(body: AskRequest, request: Request, user: User = Depends(get_current_use
             db.close()
 
         verify_pending = bool(code_verify.extract_code_blocks(final, language_hint))
-        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations, 'context': context_meta, 'temp_plan': temp_plan, 'qa_log_id': log_id, 'verify_pending': verify_pending}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'guard': guard, 'sources': len(retrieved_ids), 'citations': citations, 'context': context_meta, 'temp_plan': temp_plan, 'kb_miss': kb_miss, 'qa_log_id': log_id, 'verify_pending': verify_pending}, ensure_ascii=False)}\n\n"
         step = 30
         for i in range(0, len(final), step):
             yield f"data: {json.dumps({'type': 'delta', 'text': final[i:i + step]}, ensure_ascii=False)}\n\n"

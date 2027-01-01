@@ -12,6 +12,8 @@ class Message(Base):
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     student_id = Column(BigInteger, ForeignKey("users.id"), nullable=False, index=True)
     question_id = Column(BigInteger, ForeignKey("questions.id"), nullable=True, index=True)
+    kind = Column(String(16), nullable=False, default="question")  # question 题目留言 / kb_miss 知识库缺失反馈
+    course_id = Column(BigInteger, nullable=True, index=True)  # kb_miss 反馈所属课程
     content = Column(Text, nullable=False)
     admin_reply = Column(Text, nullable=True)
     status = Column(String(16), nullable=False, default="pending")  # pending 待回复 / replied 已回复

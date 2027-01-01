@@ -655,6 +655,7 @@ def list_messages(status: str | None = None, db: Session = Depends(get_db), admi
     for m in ms:
         student = db.get(User, m.student_id)
         question = db.get(Question, m.question_id) if m.question_id else None
+        course = db.get(Course, m.course_id) if getattr(m, "course_id", None) else None
         out.append(
             {
                 "id": m.id,
@@ -662,6 +663,9 @@ def list_messages(status: str | None = None, db: Session = Depends(get_db), admi
                 "student_email": student.email if student else None,
                 "question_id": m.question_id,
                 "question_title": (question.stem or "").split("\n")[0][:60] if question else None,
+                "kind": getattr(m, "kind", "question") or "question",
+                "course_id": getattr(m, "course_id", None),
+                "course_name": course.name if course else None,
                 "content": m.content,
                 "admin_reply": m.admin_reply,
                 "status": m.status,

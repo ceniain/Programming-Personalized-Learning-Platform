@@ -18,9 +18,13 @@ class SecretFilter(logging.Filter):
             record.msg = mask_secrets(str(record.msg))
             if record.args:
                 if isinstance(record.args, dict):
-                    record.args = {k: "***" if re.search(r"password|token|secret|key", str(k), re.I) else v for k, v in record.args.items()}
+                    record.args = {
+                        k: "***" if re.search(r"password|token|secret|key", str(k), re.I) else (mask_secrets(v) if isinstance(v, str) else v)
+                        for k, v in record.args.items()
+                    }
                 else:
-                    record.args = tuple(mask_secrets(str(a)) for a in record.args)
+                    # 仅对字符串参数脱敏，保留数字等类型以兼容 %d 等日志格式
+                    record.args = tuple(mask_secrets(a) if isinstance(a, str) else a for a in record.args)
         except Exception:
             pass
         return True

@@ -4,8 +4,8 @@ from pathlib import Path
 
 CHROMA_DIR = Path(__file__).resolve().parent.parent.parent / "chroma_data"
 
-# RAG 相似度阈值：cosine 相似度低于该值视为未命中，直接拒答
-RAG_SIM_THRESHOLD = 0.35
+# RAG 相似度阈值：cosine 相似度低于该值视为未命中，直接拒答（0.68 为候选底线，另见 retrieve 的强相似/关键词覆盖规则）
+RAG_SIM_THRESHOLD = 0.68
 
 _client = None
 _collection = None

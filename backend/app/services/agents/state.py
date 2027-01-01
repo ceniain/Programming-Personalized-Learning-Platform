@@ -16,6 +16,7 @@ class AgentState(TypedDict, total=False):
     draft_answer: str      # Tutor/Coach 草稿
     guard_result: str      # passed / regenerated / fallback
     guard_reason: str      # 拒绝原因
+    kb_miss: bool          # 知识库未命中（可反馈给管理员补充）
     regenerate_count: int  # 重生成次数
     final_answer: str      # 最终发布回答
     code_language_hint: str | None  # 代码块语言提示（用于沙箱验证）

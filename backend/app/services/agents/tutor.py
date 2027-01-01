@@ -43,6 +43,7 @@ def tutor(state: AgentState) -> dict:
         return {
             "retrieved_chunks": [],
             "retrieved_ids": [],
+            "kb_miss": True,
             "context_meta": miss_meta,
             "draft_answer": (
                 "课程资料中未检索到与你的问题直接相关的片段。可能原因：\n"
@@ -76,4 +77,4 @@ def tutor(state: AgentState) -> dict:
     except Exception:
         answer = f"（大模型暂时不可用，以下为检索到的课程片段）\n\n{kb_text}"
 
-    return {"retrieved_chunks": chunks, "retrieved_ids": ids, "draft_answer": answer, "context_meta": meta}
+    return {"retrieved_chunks": chunks, "retrieved_ids": ids, "kb_miss": False, "draft_answer": answer, "context_meta": meta}

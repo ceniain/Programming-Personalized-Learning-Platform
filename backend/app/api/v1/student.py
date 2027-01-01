@@ -469,15 +469,28 @@ def submit_answer(body: AnswerSubmit, request: Request, user: User = Depends(get
 
 class MessageCreate(BaseModel):
     question_id: int | None = None
+    kind: str = Field(default="question", max_length=16)  # question 题目留言 / kb_miss 知识库缺失反馈
+    course_id: int | None = None
     content: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("kind")
+    @classmethod
+    def check_kind(cls, v: str) -> str:
+        if v not in ("question", "kb_miss"):
+            raise ValueError("不支持的留言类型")
+        return v
 
 
 def _message_out(m, db: Session) -> dict:
     q = db.get(Question, m.question_id) if m.question_id else None
+    course = db.get(Course, m.course_id) if getattr(m, "course_id", None) else None
     return {
         "id": m.id,
         "question_id": m.question_id,
         "question_title": (q.stem or "").split("\n")[0][:60] if q else None,
+        "kind": getattr(m, "kind", "question") or "question",
+        "course_id": getattr(m, "course_id", None),
+        "course_name": course.name if course else None,
         "content": m.content,
         "admin_reply": m.admin_reply,
         "status": m.status,
@@ -487,16 +500,40 @@ def _message_out(m, db: Session) -> dict:
 
 
 @router.post("/messages")
-def create_message(body: MessageCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """学生就某道题向管理员留言提问。"""
+def create_message(
+    body: MessageCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """学生向管理员留言：题目疑问（question）或知识库缺失反馈（kb_miss）。"""
     content = body.content.strip()
     if not content:
         raise HTTPException(400, "留言内容不能为空")
-    if body.question_id is not None and db.get(Question, body.question_id) is None:
-        raise HTTPException(404, "题目不存在")
+    client_ip = request.client.host if request.client else None
+    if limiter.incr(f"rl:message:{user.id}", 60) > 20:
+        write_audit(db, actor_id=user.id, action="rate_limited", target_type="api", detail={"api": "messages"}, ip=client_ip)
+        raise HTTPException(429, detail="留言过于频繁，请稍后再试", headers={"Retry-After": "60"})
+    question_id = body.question_id
+    course_id = body.course_id
+    if body.kind == "kb_miss":
+        # 知识库缺失反馈不绑定题目，仅记录所属课程（可选）
+        question_id = None
+        if course_id is not None and db.get(Course, course_id) is None:
+            raise HTTPException(404, "课程不存在")
+    else:
+        course_id = None
+        if question_id is not None and db.get(Question, question_id) is None:
+            raise HTTPException(404, "题目不存在")
     from app.models.message import Message
 
-    m = Message(student_id=user.id, question_id=body.question_id, content=content[:2000])
+    m = Message(
+        student_id=user.id,
+        question_id=question_id,
+        kind=body.kind,
+        course_id=course_id,
+        content=content[:2000],
+    )
     db.add(m)
     db.commit()
     db.refresh(m)

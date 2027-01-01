@@ -289,6 +289,9 @@ export interface AdminMessage {
   student_email: string | null
   question_id: number | null
   question_title: string | null
+  kind?: 'question' | 'kb_miss'
+  course_id?: number | null
+  course_name?: string | null
   content: string
   admin_reply: string | null
   status: 'pending' | 'replied'

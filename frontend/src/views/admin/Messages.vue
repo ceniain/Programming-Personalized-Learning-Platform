@@ -11,8 +11,14 @@
 
     <el-table :data="rows" v-loading="loading" stripe>
       <el-table-column label="学生" width="210" prop="student_email" />
-      <el-table-column label="题目" min-width="200">
-        <template #default="{ row }">{{ row.question_title || '-' }}</template>
+      <el-table-column label="类型 / 题目" min-width="200">
+        <template #default="{ row }">
+          <template v-if="row.kind === 'kb_miss'">
+            <el-tag size="small" type="warning" effect="plain">知识库缺失</el-tag>
+            <span class="course-name">{{ row.course_name || '未指定课程' }}</span>
+          </template>
+          <template v-else>{{ row.question_title || '-' }}</template>
+        </template>
       </el-table-column>
       <el-table-column label="留言内容" min-width="260" prop="content" show-overflow-tooltip />
       <el-table-column label="状态" width="100">
@@ -37,7 +43,7 @@
     <el-dialog v-model="dlg.visible" title="回复学生留言" width="560px">
       <div class="detail">
         <div><b>学生：</b>{{ dlg.email }}</div>
-        <div v-if="dlg.question"><b>题目：</b>{{ dlg.question }}</div>
+        <div v-if="dlg.question"><b>{{ dlg.kind === 'kb_miss' ? '课程：' : '题目：' }}</b>{{ dlg.question }}</div>
         <div class="detail-content"><b>留言：</b>{{ dlg.content }}</div>
         <div v-if="dlg.existed" class="detail-content existed"><b>上次回复：</b>{{ dlg.existed }}</div>
       </div>
@@ -72,6 +78,7 @@ const dlg = reactive({
   id: 0,
   email: '',
   question: '',
+  kind: 'question',
   content: '',
   existed: '',
   reply: '',
@@ -96,7 +103,8 @@ async function load() {
 function openReply(row: AdminMessage) {
   dlg.id = row.id
   dlg.email = row.student_email || '-'
-  dlg.question = row.question_title || ''
+  dlg.kind = row.kind || 'question'
+  dlg.question = dlg.kind === 'kb_miss' ? (row.course_name || '未指定课程') : (row.question_title || '')
   dlg.content = row.content
   dlg.existed = row.admin_reply || ''
   dlg.reply = row.admin_reply || ''
@@ -149,5 +157,9 @@ onMounted(load)
 }
 .existed {
   color: var(--mint-dark, #2f6b5a);
+}
+.course-name {
+  margin-left: 6px;
+  color: var(--brown, #775c55);
 }
 </style>

@@ -2,9 +2,12 @@
   <div class="chat-wrap">
     <div class="chat-head">
       <h2 class="page-title">AI 答疑</h2>
-      <el-select v-model="courseId" placeholder="全部方向（可选过滤）" clearable style="width: 220px">
-        <el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id" />
-      </el-select>
+      <div class="head-actions">
+        <el-button link type="primary" @click="openMyFeedback">我的知识库反馈</el-button>
+        <el-select v-model="courseId" placeholder="全部方向（可选过滤）" clearable style="width: 220px">
+          <el-option v-for="c in courses" :key="c.id" :label="c.name" :value="c.id" />
+        </el-select>
+      </div>
     </div>
 
     <div class="messages" ref="msgRef">
@@ -42,6 +45,18 @@
           </details>
         </div>
         <div v-else class="cite-empty">未检索到课程资料片段</div>
+        <div v-if="m.meta.kb_miss" class="kb-miss-box">
+          <div class="kb-miss-tip">这是合理问题但课程知识库暂无相关资料？可以反馈给管理员补充知识点或资料。</div>
+          <el-button
+            size="small"
+            type="primary"
+            plain
+            :disabled="m.feedbackSent"
+            @click="openKbFeedback(m, i)"
+          >
+            {{ m.feedbackSent ? '已反馈给管理员' : '反馈知识库缺失' }}
+          </el-button>
+        </div>
       </div>
       <div v-if="m.meta?.verify_pending" class="verify-line">代码沙箱验证中…</div>
       <div v-else-if="m.meta?.code_checks?.length" class="verify-line">
@@ -91,11 +106,42 @@
       <el-input v-model="input" type="textarea" :rows="2" placeholder="输入你的问题，例如：什么是列表推导式？" @keydown.enter.prevent="send" />
       <el-button type="primary" :loading="streaming" @click="send">发送</el-button>
     </div>
+
+    <el-dialog v-model="fb.visible" title="反馈知识库缺失" width="540px">
+      <div class="fb-origin"><b>我的问题：</b>{{ fb.question }}</div>
+      <div class="fb-tip">管理员会核查该知识点是否超出课程范围或资料未覆盖，并在补充知识库或知识图谱后回复你。</div>
+      <el-input
+        v-model="fb.note"
+        type="textarea"
+        :rows="3"
+        maxlength="500"
+        show-word-limit
+        placeholder="可补充说明（选填）：例如你希望讲解的知识点、参考章节或疑问点"
+      />
+      <template #footer>
+        <el-button @click="fb.visible = false">取消</el-button>
+        <el-button type="primary" :loading="fb.saving" @click="submitKbFeedback">提交反馈</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="myFb.visible" title="我的知识库反馈" width="620px">
+      <el-empty v-if="!myFb.items.length" :image-size="48" description="暂无反馈记录" />
+      <div v-for="item in myFb.items" :key="item.id" class="myfb-item">
+        <div class="myfb-head">
+          <span>{{ fmtTime(item.created_at) }}</span>
+          <el-tag size="small" :type="item.status === 'replied' ? 'success' : 'warning'">
+            {{ item.status === 'replied' ? '已回复' : '待回复' }}
+          </el-tag>
+        </div>
+        <div class="myfb-content">{{ item.content }}</div>
+        <div v-if="item.admin_reply" class="myfb-reply"><b>管理员回复：</b>{{ item.admin_reply }}</div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import {
@@ -103,8 +149,11 @@ import {
   askStream,
   importTempPlan,
   getChatVerify,
+  createMessage,
+  listMyMessages,
   type CodeCheck,
   type Course,
+  type StudentMessage,
   type TempPlanItem,
   type TempPlanMeta,
 } from '../../api/student'
@@ -130,11 +179,12 @@ interface ChatMeta {
     truncated?: boolean
   }
   temp_plan?: TempPlanMeta | null
+  kb_miss?: boolean
   qa_log_id?: number | null
   verify_pending?: boolean
   code_checks?: CodeCheck[]
 }
-const messages = ref<{ role: string; content: string; meta?: ChatMeta }[]>([])
+const messages = ref<{ role: string; content: string; meta?: ChatMeta; feedbackSent?: boolean }[]>([])
 const importingId = ref<number | null>(null)
 const importedIds = ref<number[]>([])
 
@@ -198,6 +248,61 @@ async function doImport(plan: TempPlanMeta) {
     importingId.value = null
   }
 }
+const fb = reactive({ visible: false, saving: false, question: '', note: '', targetIdx: -1 })
+const myFb = reactive({ visible: false, loading: false, items: [] as StudentMessage[] })
+
+function fmtTime(t: string | null) {
+  return t ? t.replace('T', ' ').slice(0, 19) : '-'
+}
+
+function openKbFeedback(target: { role: string; content: string; meta?: ChatMeta; feedbackSent?: boolean }, idx: number) {
+  // 找到该回答对应的学生提问
+  let question = ''
+  for (let i = idx - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'user') {
+      question = messages.value[i].content
+      break
+    }
+  }
+  fb.question = question.slice(0, 500)
+  fb.note = ''
+  fb.targetIdx = idx
+  fb.visible = true
+}
+
+async function submitKbFeedback() {
+  if (fb.saving) return
+  const content = [`【知识库缺失反馈】`, `原问题：${fb.question}`, fb.note.trim() ? `补充说明：${fb.note.trim()}` : '']
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 2000)
+  fb.saving = true
+  try {
+    await createMessage({ kind: 'kb_miss', course_id: courseId.value, content })
+    const target = messages.value[fb.targetIdx]
+    if (target) target.feedbackSent = true
+    ElMessage.success('已反馈给管理员，可在「我的知识库反馈」查看回复')
+    fb.visible = false
+  } catch (e: any) {
+    ElMessage.error(e.response?.data?.detail || e.message)
+  } finally {
+    fb.saving = false
+  }
+}
+
+async function openMyFeedback() {
+  myFb.visible = true
+  myFb.loading = true
+  try {
+    const all = await listMyMessages()
+    myFb.items = all.filter((m) => m.kind === 'kb_miss')
+  } catch (e: any) {
+    ElMessage.error(e.response?.data?.detail || e.message)
+  } finally {
+    myFb.loading = false
+  }
+}
+
 const input = ref('')
 const streaming = ref(false)
 const msgRef = ref<HTMLDivElement>()
@@ -421,6 +526,76 @@ async function send() {
 .cite-empty {
   margin-top: 4px;
   color: var(--muted, #9c8a82);
+}
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kb-miss-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--mint-soft, #eef7f3);
+  border: 1px solid var(--border-light, #efe8de);
+  border-left: 3px solid var(--pink, #fdd3d5);
+  border-radius: var(--radius-control, 2px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.kb-miss-tip {
+  font-size: 12px;
+  color: var(--brown, #775c55);
+  line-height: 1.6;
+}
+.fb-origin {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--mint-soft, #eef7f3);
+  border: 1px solid var(--border-light, #efe8de);
+  border-radius: var(--radius-control, 2px);
+  font-size: 13px;
+  color: var(--ink, #4a3b36);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fb-tip {
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+  margin-bottom: 10px;
+  line-height: 1.6;
+}
+.myfb-item {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: var(--radius-card, 6px);
+  background: var(--surface, #fffdf8);
+}
+.myfb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+  margin-bottom: 6px;
+}
+.myfb-content {
+  font-size: 13px;
+  color: var(--ink, #4a3b36);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.myfb-reply {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--mint-soft, #eef7f3);
+  border-left: 3px solid var(--mint-deep, #3f7c6a);
+  font-size: 13px;
+  color: var(--ink, #4a3b36);
+  white-space: pre-wrap;
+  line-height: 1.6;
 }
 .verify-line {
   margin-top: 6px;

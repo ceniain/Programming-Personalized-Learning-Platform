@@ -13,6 +13,9 @@ from app.services.rag.store import RAG_SIM_THRESHOLD, cosine_sim_from_distance
 VECTOR_WEIGHT = 0.7
 KEYWORD_WEIGHT = 0.3
 CANDIDATE_K = 8
+# 命中判定：强相似直接通过；中等相似（≥基础阈值）需关键词覆盖达到下限，避免库外问题被误判命中
+RAG_STRONG_SIM = 0.78
+RAG_MIN_KEYWORD_COVERAGE = 0.34
 
 _STOP = set("的了是在我你他她它们和与及或对从到为之以也就都而又被把将很不有这那请帮我一下如何怎么什么为什么")
 
@@ -63,6 +66,7 @@ def retrieve_chunks(
     切片结构：{content, source, chunk_db_id, similarity, keyword_coverage, score}
     全部候选相似度低于阈值时返回空列表（库外问题确定性拒答）。
     """
+    custom_threshold = threshold is not None
     threshold = RAG_SIM_THRESHOLD if threshold is None else threshold
     if not (query or "").strip():
         return [], 0.0
@@ -78,7 +82,12 @@ def retrieve_chunks(
         sim = cosine_sim_from_distance(dist)
         if sim > max_sim:
             max_sim = sim
-        if sim < threshold:
+        if custom_threshold:
+            accepted = sim >= threshold
+        else:
+            cov = keyword_coverage(query, d)
+            accepted = sim >= RAG_STRONG_SIM or (sim >= threshold and cov >= RAG_MIN_KEYWORD_COVERAGE)
+        if not accepted:
             continue
         candidates.append(
             {

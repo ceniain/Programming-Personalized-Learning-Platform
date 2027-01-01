@@ -307,6 +307,57 @@ def test_production_security_settings_enforced(monkeypatch):
     assert "生产环境安全配置不完整" in str(exc.value)
 
 
+def test_tutor_sets_kb_miss_flag_when_no_chunks(monkeypatch):
+    from app.services.agents import tutor as tutor_mod
+
+    monkeypatch.setattr(tutor_mod, "retrieve_chunks", lambda *a, **k: ([], 0.0))
+    state = tutor_mod.tutor({"question": "课程外的量子力学问题", "course_id": 1, "mastery": {}, "history": []})
+    assert state["kb_miss"] is True
+    assert state["retrieved_chunks"] == []
+    assert "未检索到" in state["draft_answer"]
+
+
+def test_kb_miss_feedback_flow():
+    headers = _bearer("sec_kbfb")
+    c = TestClient(app)
+    content = "【知识库缺失反馈】\n原问题：什么是红黑树？\n补充说明：希望补充平衡树章节"
+    r = c.post(
+        "/api/v1/student/messages",
+        json={"kind": "kb_miss", "content": content},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["kind"] == "kb_miss" and data["question_id"] is None
+    admin = _admin_headers()
+    r = c.get("/api/v1/admin/messages", headers=admin)
+    assert r.status_code == 200, r.text
+    row = next((m for m in r.json() if m["id"] == data["id"]), None)
+    assert row is not None and row["kind"] == "kb_miss"
+    # 非法留言类型被拒绝
+    r = c.post("/api/v1/student/messages", json={"kind": "hack", "content": "x"}, headers=headers)
+    assert r.status_code == 422, r.text
+
+
+def test_log_secret_filter_keeps_numeric_args_formattable():
+    import logging
+
+    from app.core.logging_guard import SecretFilter
+
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s" %d',
+        ("127.0.0.1", 'GET /api?token=abc123', 200),
+        None,
+    )
+    assert SecretFilter().filter(record) is True
+    text = record.getMessage()
+    assert "200" in text and "abc123" not in text and "token=***" in text
+
+
 def test_code_run_rate_limit(monkeypatch):
     from app.core.config import settings
 
