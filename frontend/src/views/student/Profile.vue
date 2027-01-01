@@ -116,7 +116,7 @@ const radarRef = ref<HTMLDivElement>()
 let radar: echarts.ECharts | null = null
 
 function colorOf(m: number) {
-  return m >= 90 ? '#67c23a' : m >= 30 ? '#e6a23c' : '#909399'
+  return m >= 90 ? '#3f7c6a' : m >= 30 ? '#b07a3c' : '#b3a29a'
 }
 
 onMounted(async () => {
@@ -152,7 +152,9 @@ onMounted(async () => {
             {
               value: radarIndicators.map((_, i) => allNodes[i].mastery),
               name: '掌握度',
-              areaStyle: { opacity: 0.3 },
+              itemStyle: { color: '#3f7c6a' },
+              lineStyle: { color: '#3f7c6a' },
+              areaStyle: { opacity: 0.3, color: '#d5eae3' },
             },
           ],
         },
@@ -181,7 +183,7 @@ onBeforeUnmount(() => {
 }
 .stat {
   margin-bottom: 8px;
-  color: #555;
+  color: var(--brown, #775c55);
 }
 .progress-item {
   margin-bottom: 12px;
@@ -192,21 +194,21 @@ onBeforeUnmount(() => {
 }
 .progress-sub {
   font-size: 11px;
-  color: #909399;
+  color: var(--muted, #9c8a82);
   margin-left: 4px;
 }
 .empty {
-  color: #bbb;
+  color: var(--muted, #9c8a82);
 }
 .behavior-sub {
   margin-left: 10px;
   font-size: 12px;
-  color: #909399;
+  color: var(--muted, #9c8a82);
 }
 .behavior-advice {
   margin: 8px 0;
   font-size: 13px;
-  color: #303133;
+  color: var(--ink, #4a3b36);
 }
 .behavior-stats {
   display: flex;
@@ -220,6 +222,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .err {
-  color: #f56c6c;
+  color: var(--el-color-danger, #b4575d);
 }
 </style>

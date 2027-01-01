@@ -192,7 +192,7 @@ async function submit(q: Question) {
 .kp-summary {
   margin: 0 0 8px;
   line-height: 1.8;
-  color: #333;
+  color: var(--ink, #4a3b36);
 }
 .section-title {
   font-size: 15px;
@@ -236,7 +236,7 @@ async function submit(q: Question) {
 }
 .code-hint {
   font-size: 12px;
-  color: #888;
+  color: var(--muted, #9c8a82);
   margin-bottom: 8px;
 }
 .code-input :deep(textarea) {
@@ -252,11 +252,11 @@ async function submit(q: Question) {
   margin-top: 8px;
 }
 .ref-card {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: var(--radius-card, 6px);
   padding: 8px 10px;
   margin-top: 6px;
-  background: #fafafa;
+  background: var(--mint-soft, #eef7f3);
 }
 .ref-title {
   font-size: 13px;
@@ -266,9 +266,9 @@ async function submit(q: Question) {
 .ref-code {
   margin: 0;
   padding: 8px 10px;
-  background: #1e1e1e;
-  color: #d4d4d4;
-  border-radius: 6px;
+  background: #2b2422;
+  color: #f0e9df;
+  border-radius: 4px;
   font-size: 12px;
   line-height: 1.6;
   overflow-x: auto;

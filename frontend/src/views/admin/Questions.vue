@@ -490,11 +490,11 @@ onMounted(async () => {
   margin-top: 0;
 }
 .ref-item {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: var(--radius-card, 6px);
   padding: 8px;
   margin-bottom: 8px;
-  background: #fafafa;
+  background: var(--mint-soft, #eef7f3);
 }
 .ref-head {
   display: flex;
@@ -506,18 +506,18 @@ onMounted(async () => {
   gap: 8px;
 }
 .tc-hint {
-  color: #909399;
+  color: var(--muted, #9c8a82);
   font-size: 13px;
   line-height: 1.6;
 }
 .tc-entry {
   margin-bottom: 10px;
   font-size: 13px;
-  color: #606266;
+  color: var(--brown, #775c55);
 }
 .tc-item {
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: var(--radius-card, 6px);
   padding: 10px;
   margin-bottom: 10px;
 }

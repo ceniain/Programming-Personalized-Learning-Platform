@@ -136,8 +136,9 @@ onMounted(load)
   margin: 0;
 }
 .detail {
-  background: #f5f7fa;
-  border-radius: 6px;
+  background: var(--mint-soft, #eef7f3);
+  border: 1px solid var(--border-light, #efe8de);
+  border-radius: var(--radius-card, 6px);
   padding: 10px 12px;
   margin-bottom: 10px;
   font-size: 13px;
@@ -147,6 +148,6 @@ onMounted(load)
   white-space: pre-wrap;
 }
 .existed {
-  color: #529b2e;
+  color: var(--mint-dark, #2f6b5a);
 }
 </style>

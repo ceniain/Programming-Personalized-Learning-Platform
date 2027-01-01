@@ -65,7 +65,9 @@ onMounted(async () => {
   const daily = stats.value.daily
 
   trendChart = echarts.init(trendRef.value!)
+  const palette = ['#3f7c6a', '#775c55', '#b07a3c', '#c98b90', '#6fa495', '#b3a29a']
   trendChart.setOption({
+    color: palette,
     tooltip: { trigger: 'axis' },
     legend: { data: ['问答数', '代码运行数', '新增用户'] },
     xAxis: { type: 'category', data: daily.map((d) => d.date.slice(5)) },
@@ -81,6 +83,7 @@ onMounted(async () => {
   const labels: Record<string, string> = { passed: '通过', regenerated: '重生成', fallback: '降级', unknown: '未知' }
   guardChart = echarts.init(guardRef.value!)
   guardChart.setOption({
+    color: palette,
     tooltip: { trigger: 'item' },
     legend: { bottom: 0 },
     series: [
@@ -124,10 +127,10 @@ onBeforeUnmount(() => {
 .stat-value {
   font-size: 26px;
   font-weight: 700;
-  color: #1890ff;
+  color: var(--mint-dark, #2f6b5a);
 }
 .stat-label {
-  color: #888;
+  color: var(--brown, #775c55);
   font-size: 13px;
   margin-top: 6px;
 }

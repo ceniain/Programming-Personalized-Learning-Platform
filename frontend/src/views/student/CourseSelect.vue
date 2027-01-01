@@ -74,24 +74,33 @@ async function save() {
 <style scoped>
 .page-title {
   margin-top: 0;
+  color: var(--ink, #4a3b36);
 }
 .tip {
-  color: #888;
+  color: var(--brown, #775c55);
+  font-size: 13px;
   margin-bottom: 16px;
 }
 .course {
   cursor: pointer;
   margin-bottom: 16px;
-  transition: border-color 0.2s;
+  border-radius: var(--radius-card, 6px);
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.course:hover {
+  border-color: var(--mint-deep, #3f7c6a);
 }
 .course.active {
-  border-color: #1890ff;
+  border-color: var(--mint-deep, #3f7c6a);
+  background: var(--mint-soft, #eef7f3);
+  box-shadow: inset 3px 0 0 var(--mint-deep, #3f7c6a);
 }
 .name {
   font-weight: 600;
+  color: var(--ink, #4a3b36);
 }
 .desc {
-  color: #888;
+  color: var(--brown, #775c55);
   font-size: 13px;
   margin: 8px 0;
 }

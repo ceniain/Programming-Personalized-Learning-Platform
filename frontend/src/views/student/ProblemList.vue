@@ -97,10 +97,12 @@ onMounted(async () => {
   font-size: 18px;
 }
 .title-link {
-  color: #1890ff;
+  color: var(--mint-deep, #3f7c6a);
   text-decoration: none;
+  font-weight: 500;
 }
 .title-link:hover {
+  color: var(--mint-dark, #2f6b5a);
   text-decoration: underline;
 }
 </style>

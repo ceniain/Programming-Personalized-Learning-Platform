@@ -56,9 +56,9 @@ function statusType(s: string) {
 }
 
 function masteryColor(m: number) {
-  if (m >= 90) return '#52c41a'
-  if (m >= 60) return '#faad14'
-  return '#ff4d4f'
+  if (m >= 90) return '#3f7c6a'
+  if (m >= 60) return '#b07a3c'
+  return '#b4575d'
 }
 
 function go(n: PathNode) {
@@ -74,6 +74,7 @@ onMounted(async () => {
 <style scoped>
 .page-title {
   margin-top: 0;
+  color: var(--ink, #4a3b36);
 }
 .head {
   display: flex;
@@ -82,6 +83,11 @@ onMounted(async () => {
 }
 .node {
   cursor: pointer;
+  border-radius: var(--radius-card, 6px);
+  transition: border-color 0.18s ease;
+}
+.node:hover {
+  border-color: var(--mint-deep, #3f7c6a);
 }
 .node-top {
   display: flex;
@@ -90,7 +96,7 @@ onMounted(async () => {
 }
 .node-action {
   margin-top: 8px;
-  color: #1890ff;
+  color: var(--mint-deep, #3f7c6a);
   font-size: 13px;
 }
 .node-mastery {
@@ -100,7 +106,7 @@ onMounted(async () => {
 }
 .mastery-label {
   font-size: 12px;
-  color: #666;
+  color: var(--brown, #775c55);
   white-space: nowrap;
 }
 </style>

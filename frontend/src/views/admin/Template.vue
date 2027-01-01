@@ -171,14 +171,15 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   padding: 8px 4px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--border-light, #efe8de);
 }
 .seq-order {
   width: 24px;
   height: 24px;
-  border-radius: 50%;
-  background: #1890ff;
-  color: #fff;
+  border-radius: 2px;
+  background: var(--mint, #d5eae3);
+  color: var(--mint-dark, #2f6b5a);
+  font-weight: 600;
   text-align: center;
   line-height: 24px;
   font-size: 12px;

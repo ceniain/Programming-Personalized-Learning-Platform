@@ -257,21 +257,22 @@ onMounted(async () => {
   margin-bottom: 16px;
 }
 .tip {
-  color: #999;
+  color: var(--muted, #9c8a82);
   font-size: 13px;
 }
 .upload-form {
   margin-bottom: 0;
 }
 .hit {
-  border: 1px solid #eee;
-  border-radius: 6px;
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: var(--radius-card, 6px);
   padding: 10px;
   margin-top: 10px;
+  background: var(--mint-soft, #eef7f3);
 }
 .hit-head {
   font-size: 12px;
-  color: #999;
+  color: var(--muted, #9c8a82);
   margin-bottom: 4px;
 }
 .hit-content {
@@ -279,12 +280,12 @@ onMounted(async () => {
   font-size: 13px;
 }
 .chunk {
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border-light, #efe8de);
   padding: 10px 0;
 }
 .chunk-head {
   font-size: 12px;
-  color: #999;
+  color: var(--muted, #9c8a82);
   margin-bottom: 4px;
 }
 .chunk-content {
