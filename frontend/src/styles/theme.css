@@ -14,10 +14,10 @@
   --border: #e6ddd0;
   --border-light: #efe8de;
   --muted: #9c8a82;
-  --shadow-card: 0 4px 16px rgba(119, 92, 85, 0.06);
-  --shadow-float: 0 10px 30px rgba(74, 59, 54, 0.14);
-  --radius-card: 14px;
-  --radius-control: 10px;
+  --shadow-card: none;
+  --shadow-float: 0 4px 14px rgba(74, 59, 54, 0.08);
+  --radius-card: 6px;
+  --radius-control: 4px;
   --font-sans: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif;
 
   /* Element Plus 主题变量覆盖 */
@@ -46,9 +46,9 @@
   --el-border-color: #e6ddd0;
   --el-border-color-light: #efe8de;
   --el-border-color-lighter: #f4eee5;
-  --el-border-radius-base: 10px;
-  --el-border-radius-small: 8px;
-  --el-border-radius-round: 999px;
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 3px;
+  --el-border-radius-round: 4px;
   --el-font-family: var(--font-sans);
   --el-fill-color-light: #f6f0e5;
   --el-fill-color-lighter: #faf6ee;
@@ -104,7 +104,7 @@ body {
 }
 .el-card__header {
   border-bottom-color: var(--border-light);
-  background: linear-gradient(90deg, #eef7f3 0%, #fffdf8 58%, #fdf3f3 100%);
+  background: var(--mint-soft);
   color: var(--ink);
   font-weight: 600;
 }
@@ -137,11 +137,11 @@ body {
 }
 
 .el-tag {
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .el-dialog {
-  border-radius: 16px;
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow-float);
 }
@@ -150,7 +150,7 @@ body {
   font-weight: 600;
 }
 .el-message-box {
-  border-radius: 16px;
+  border-radius: 8px;
   background: var(--surface);
 }
 .el-pagination {
@@ -195,9 +195,19 @@ body {
   position: absolute;
   top: 0;
   left: 0;
+  width: 62%;
+  height: 3px;
+  background: var(--mint);
+  z-index: 2;
+}
+.app-aside::after {
+  content: '';
+  position: absolute;
+  top: 0;
   right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, var(--mint) 0%, #f4e3df 55%, var(--pink) 100%);
+  width: 38%;
+  height: 3px;
+  background: var(--pink);
   z-index: 2;
 }
 .app-layout.admin .app-aside {
@@ -219,13 +229,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
   flex-shrink: 0;
-  border-radius: 12px;
-  background: linear-gradient(135deg, var(--mint) 0%, #f7e4e2 100%);
-  color: var(--brown);
-  font-size: 17px;
+  color: var(--mint);
+  font-size: 20px;
   font-weight: 700;
 }
 .brand-text {
@@ -260,9 +266,9 @@ body {
 .app-menu .el-menu-item {
   height: 44px;
   line-height: 44px;
-  margin: 4px 10px;
-  padding-left: 14px !important;
-  border-radius: 10px;
+  margin: 2px 0;
+  padding-left: 20px !important;
+  border-radius: 0;
   color: rgba(248, 244, 233, 0.82);
   font-size: 14px;
 }
@@ -293,7 +299,7 @@ body {
 }
 .app-aside.collapsed .app-menu .el-menu-item {
   justify-content: center;
-  margin: 4px 10px;
+  margin: 2px 0;
   padding: 0 !important;
 }
 .app-aside.collapsed .nav-icon {
@@ -304,40 +310,25 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 10px 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(213, 234, 227, 0.16);
-  border: 1px solid rgba(248, 244, 233, 0.16);
+  margin: 0;
+  padding: 14px 20px;
+  border-radius: 0;
+  background: rgba(74, 59, 54, 0.18);
+  border-top: 1px solid rgba(248, 244, 233, 0.16);
   flex-shrink: 0;
 }
 .avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: 3px;
   background: var(--mint);
   color: var(--brown);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  position: relative;
-}
-.avatar::after {
-  content: '';
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--pink);
-  border: 2px solid var(--brown);
-}
-.app-layout.admin .avatar::after {
-  border-color: var(--brown-dark);
 }
 .user-meta {
   min-width: 0;
@@ -366,8 +357,9 @@ body {
   justify-content: space-between;
   height: 64px;
   padding: 0 24px;
-  background: linear-gradient(90deg, #eef9f4 0%, #fffdf8 48%, #fdf1f2 100%);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -2px 0 0 var(--mint-soft);
   flex-shrink: 0;
 }
 .header-left {
@@ -400,7 +392,7 @@ body {
 }
 .admin-badge {
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--mint);
   color: var(--brown);
   font-size: 11px;
@@ -438,16 +430,15 @@ body {
   height: 8px;
 }
 .nickname {
-  color: var(--rose);
+  color: var(--brown);
   font-size: 13px;
   font-weight: 500;
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--pink);
+  padding: 0 0 0 8px;
+  border-left: 3px solid var(--pink);
 }
 .logout-btn {
   color: var(--brown) !important;
@@ -458,10 +449,7 @@ body {
 }
 .app-main {
   padding: 22px 24px;
-  background:
-    radial-gradient(circle at 94% 4%, rgba(253, 211, 213, 0.42) 0%, transparent 30%),
-    radial-gradient(circle at 4% 96%, rgba(213, 234, 227, 0.55) 0%, transparent 34%),
-    var(--cream);
+  background: var(--cream);
   overflow: auto;
   min-width: 0;
 }
