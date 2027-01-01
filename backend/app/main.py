@@ -9,7 +9,12 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import admin, admin_kb, auth, chat, code, profile, student
 from app.core.config import settings, validate_security_settings
 from app.core.logging_guard import SecretFilter
-from app.core.middleware import BodySizeLimitMiddleware, CSRFMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import (
+    AdminAuditMiddleware,
+    BodySizeLimitMiddleware,
+    CSRFMiddleware,
+    SecurityHeadersMiddleware,
+)
 
 app = FastAPI(title=settings.APP_NAME, version="0.1.0")
 
@@ -24,6 +29,7 @@ def on_startup() -> None:
 
 
 # 中间件顺序：后注册的先执行（最外层为 CORS，其次安全响应头）
+app.add_middleware(AdminAuditMiddleware)
 app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(CSRFMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)

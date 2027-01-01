@@ -76,8 +76,8 @@ const pageTitle = computed(() => {
 const nickname = computed(() => store.user?.nickname || store.user?.email || '同学')
 const initial = computed(() => (nickname.value || '同').slice(0, 1).toUpperCase())
 
-function onLogout() {
-  store.logout()
+async function onLogout() {
+  await store.logout()
   router.push('/login')
 }
 </script>

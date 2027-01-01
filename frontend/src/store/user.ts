@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { fetchMe, logout as apiLogout, type UserOut } from '../api/auth'
 
 export interface UserInfo {
   id: number
@@ -9,22 +10,41 @@ export interface UserInfo {
 }
 
 export const useUserStore = defineStore('user', () => {
-  const token = ref(localStorage.getItem('token') || '')
-  const user = ref<UserInfo | null>(JSON.parse(localStorage.getItem('user') || 'null'))
+  const user = ref<UserInfo | null>(null)
+  const loaded = ref(false)
 
-  function setAuth(t: string, u: UserInfo) {
-    token.value = t
+  function setAuth(u: UserOut | UserInfo) {
     user.value = u
-    localStorage.setItem('token', t)
-    localStorage.setItem('user', JSON.stringify(u))
+    loaded.value = true
   }
 
-  function logout() {
-    token.value = ''
+  async function fetchCurrentUser(): Promise<UserInfo | null> {
+    if (loaded.value) return user.value
+    // 清理旧版本遗留的本地令牌/用户缓存
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    try {
+      const u = await fetchMe()
+      user.value = u
+    } catch {
+      user.value = null
+    } finally {
+      loaded.value = true
+    }
+    return user.value
+  }
+
+  async function logout() {
+    try {
+      await apiLogout()
+    } catch {
+      // 忽略登出接口异常，本地状态仍需清理
+    }
     user.value = null
+    loaded.value = true
     localStorage.removeItem('token')
     localStorage.removeItem('user')
   }
 
-  return { token, user, setAuth, logout }
+  return { user, setAuth, fetchCurrentUser, logout }
 })

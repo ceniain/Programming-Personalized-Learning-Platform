@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useUserStore } from '../store/user'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -41,12 +42,12 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
-  const token = localStorage.getItem('token')
-  if (!token && to.path !== '/login') return { path: '/login' }
-  if (token && to.path === '/login') {
-    const user = JSON.parse(localStorage.getItem('user') || 'null')
-    return { path: user?.role === 'admin' ? '/admin/dashboard' : '/student/dashboard' }
+router.beforeEach(async (to) => {
+  const store = useUserStore()
+  const user = await store.fetchCurrentUser()
+  if (!user && to.path !== '/login') return { path: '/login' }
+  if (user && to.path === '/login') {
+    return { path: user.role === 'admin' ? '/admin/dashboard' : '/student/dashboard' }
   }
   return true
 })

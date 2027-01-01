@@ -70,8 +70,8 @@ const pageTitle = computed(() => menus.find((m) => m.path === route.path)?.label
 const nickname = computed(() => store.user?.nickname || store.user?.email || '管理员')
 const initial = computed(() => (nickname.value || '管').slice(0, 1).toUpperCase())
 
-function onLogout() {
-  store.logout()
+async function onLogout() {
+  await store.logout()
   router.push('/login')
 }
 </script>

@@ -1,4 +1,4 @@
-import http from './http'
+import http, { getCookie } from './http'
 
 export interface Course {
   id: number
@@ -302,10 +302,10 @@ export async function askStream(
     verify_pending?: boolean
   }) => void,
 ): Promise<void> {
-  const token = localStorage.getItem('token') || ''
   const res = await fetch('/api/v1/chat/ask', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCookie('csrf_token') },
     body: JSON.stringify({ question, course_id: courseId, code: '', history }),
   })
   if (!res.ok || !res.body) {

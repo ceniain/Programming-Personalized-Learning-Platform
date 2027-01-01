@@ -53,16 +53,6 @@ def toggle_user(user_id: int, request: Request, db: Session = Depends(get_db), a
     user.status = 0 if user.status == 1 else 1
     user.token_version = int(user.token_version or 0) + 1
     db.commit()
-    write_audit(
-        db,
-        actor_id=admin.id,
-        action="admin_toggle_user",
-        target_type="user",
-        target_id=user.id,
-        detail={"status": user.status},
-        ip=(request.client.host if request.client else None),
-        user_agent=request.headers.get("user-agent"),
-    )
     return {"id": user.id, "status": user.status}
 
 
@@ -89,15 +79,6 @@ def reset_password(
     user.password_hash = hash_password(new_pwd)
     user.token_version = int(user.token_version or 0) + 1
     db.commit()
-    write_audit(
-        db,
-        actor_id=admin.id,
-        action="admin_reset_password",
-        target_type="user",
-        target_id=user.id,
-        ip=(request.client.host if request.client else None),
-        user_agent=request.headers.get("user-agent"),
-    )
     return {"ok": True}
 
 

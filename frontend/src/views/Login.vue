@@ -57,7 +57,7 @@
                 v-model="password"
                 size="large"
                 type="password"
-                placeholder="密码（至少 6 位）"
+                :placeholder="mode === 'register' ? '密码（至少 8 位，含字母和数字）' : '请输入密码'"
                 show-password
                 autocomplete="current-password"
                 @keyup.enter="onSubmit"
@@ -68,7 +68,7 @@
             </el-button>
           </el-form>
 
-          <div class="form-tip">演示账号：demo@example.com / 123456</div>
+          <div class="form-tip">注册密码需至少 8 位且同时包含字母和数字 · 演示账号：demo@example.com / 123456</div>
         </el-card>
       </section>
     </div>
@@ -104,10 +104,14 @@ async function onSubmit() {
     ElMessage.warning('请填写邮箱和密码')
     return
   }
+  if (mode.value === 'register' && !/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(password.value)) {
+    ElMessage.warning('密码至少 8 位，且需同时包含字母和数字')
+    return
+  }
   submitting.value = true
   try {
     const res = mode.value === 'login' ? await login(email.value, password.value) : await register(email.value, password.value)
-    store.setAuth(res.access_token, res.user)
+    store.setAuth(res.user)
     ElMessage.success(mode.value === 'login' ? '登录成功' : '注册成功')
     router.push(res.user.role === 'admin' ? '/admin/dashboard' : '/student/dashboard')
   } catch (e: any) {
