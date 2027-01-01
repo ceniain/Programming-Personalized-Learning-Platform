@@ -1,24 +1,42 @@
 <template>
-  <el-container class="layout">
-    <el-aside width="220px" class="aside">
-      <div class="logo">管理后台</div>
-      <el-menu :default-active="route.path" router class="menu">
-        <el-menu-item index="/admin/dashboard">数据看板</el-menu-item>
-        <el-menu-item index="/admin/users">用户管理</el-menu-item>
-        <el-menu-item index="/admin/courses">课程方向</el-menu-item>
-        <el-menu-item index="/admin/kb">知识库管理</el-menu-item>
-        <el-menu-item index="/admin/graph">知识图谱</el-menu-item>
-        <el-menu-item index="/admin/questions">题库管理</el-menu-item>
-        <el-menu-item index="/admin/messages">学生留言</el-menu-item>
-        <el-menu-item index="/admin/template">路径模板</el-menu-item>
+  <el-container class="app-layout admin">
+    <el-aside class="app-aside" :class="{ collapsed }">
+      <div class="app-logo">
+        <span class="brand-mark">管</span>
+        <div v-show="!collapsed" class="brand-text">
+          <b>管理后台</b>
+          <small>ADMIN CONSOLE</small>
+        </div>
+      </div>
+      <el-menu :default-active="active" router class="app-menu">
+        <el-menu-item v-for="item in menus" :key="item.path" :index="item.path" :title="item.label">
+          <NavIcon :name="item.icon" />
+          <span v-show="!collapsed" class="nav-label">{{ item.label }}</span>
+        </el-menu-item>
       </el-menu>
+      <div v-show="!collapsed" class="aside-user">
+        <span class="avatar">{{ initial }}</span>
+        <div class="user-meta">
+          <span class="user-name">{{ nickname }}</span>
+          <span class="user-role">管理员 · 平台运营</span>
+        </div>
+      </div>
     </el-aside>
-    <el-container>
-      <el-header class="header">
-        <span class="nickname">{{ store.user?.nickname || store.user?.email }}</span>
-        <el-button link type="primary" @click="onLogout">退出登录</el-button>
+    <el-container class="app-body">
+      <el-header class="app-header">
+        <div class="header-left">
+          <button class="collapse-btn" :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'" @click="collapsed = !collapsed">
+            <NavIcon name="collapse" />
+          </button>
+          <span class="page-title">{{ pageTitle }}</span>
+          <span class="admin-badge">管理后台</span>
+        </div>
+        <div class="header-right">
+          <span class="nickname">{{ nickname }}</span>
+          <el-button link class="logout-btn" @click="onLogout">退出登录</el-button>
+        </div>
       </el-header>
-      <el-main class="main">
+      <el-main class="app-main">
         <router-view />
       </el-main>
     </el-container>
@@ -26,56 +44,34 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import NavIcon from '../../components/NavIcon.vue'
 import { useUserStore } from '../../store/user'
 
 const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
+const active = computed(() => route.path)
+const collapsed = ref(window.innerWidth < 1024)
+
+const menus = [
+  { path: '/admin/dashboard', label: '数据看板', icon: 'dashboard' },
+  { path: '/admin/users', label: '用户管理', icon: 'users' },
+  { path: '/admin/courses', label: '课程方向', icon: 'courses' },
+  { path: '/admin/kb', label: '知识库管理', icon: 'kb' },
+  { path: '/admin/graph', label: '知识图谱', icon: 'graph' },
+  { path: '/admin/questions', label: '题库管理', icon: 'questions' },
+  { path: '/admin/messages', label: '学生留言', icon: 'messages' },
+  { path: '/admin/template', label: '路径模板', icon: 'template' },
+]
+
+const pageTitle = computed(() => menus.find((m) => m.path === route.path)?.label || '管理后台')
+const nickname = computed(() => store.user?.nickname || store.user?.email || '管理员')
+const initial = computed(() => (nickname.value || '管').slice(0, 1).toUpperCase())
 
 function onLogout() {
   store.logout()
   router.push('/login')
 }
 </script>
-
-<style scoped>
-.layout {
-  height: 100vh;
-}
-.aside {
-  background: #001529;
-}
-.logo {
-  color: #fff;
-  font-weight: 600;
-  padding: 18px 16px;
-  font-size: 15px;
-}
-.menu {
-  border-right: none;
-  background: #001529;
-}
-.menu :deep(.el-menu-item) {
-  color: #b7c0cd;
-}
-.menu :deep(.el-menu-item.is-active) {
-  color: #fff;
-  background: #1890ff;
-}
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 16px;
-  background: #fff;
-  border-bottom: 1px solid #eee;
-}
-.nickname {
-  color: #333;
-}
-.main {
-  background: #f5f7fa;
-  overflow: auto;
-}
-</style>
