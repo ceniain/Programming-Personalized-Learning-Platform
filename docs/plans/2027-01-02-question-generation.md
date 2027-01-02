@@ -676,6 +676,9 @@ npm run build
   - `migrate_v119_question_gen.py` 已执行：`questions` 新增 `source/generation_id/candidate_id/version`，新建 `ai_question_generations`、`ai_question_candidates`。
   - 已实现 `services/question_gen/*`（请求校验、上下文解析、薄弱点推荐、trace、出题状态图骨架与 SSE 事件流）、`api/v1/question_gen.py`（上下文/SSE/历史记录）。
   - 验证：`pytest tests/test_question_gen.py -q` 8 passed；`pytest tests/test_question_gen.py tests/test_account.py -q` 14 passed；阶段一不写入正式题库，候选题状态为 `validated/rejected`。
-- [ ] 阶段二：质量门禁与人工审核闭环
+- [x] 阶段二：质量门禁与人工审核闭环 — 已完成（2027-01-02）
+  - 生成与校验：`prompts.py / generator.py` 结构化生成；`retriever.py` RAG 引用；`dedupe.py` 向量查重与数字变式识别；`question_guardian.py` 出题专用 Guardian；`validator.py` 结构/知识点/查重/变式/RAG/Guardian 门禁；`code_verifier.py` Python/C/C++ 沙箱参考解验证（≥3 用例且含边界用例）；`pipeline.py` 失败候选最多修复 1 次，最终保存 `validated/rejected` 快照。
+  - 人工审核与发布：`review.py` 与 `admin_question_review.py` 实现待审核队列、详情（内容/校验报告/RAG/版本链）、approve/reject/publish；仅 `approved → published` 写入 `questions` 并标记 `source=ai/generation_id/candidate_id/version`；`create_next_version` 支持不可变版本链，新版本发布更新原题目的 `version/candidate_id`，旧版本快照保留。
+  - 验证：`pytest tests/test_question_gen.py tests/test_question_review.py -q` 20 passed；关联模块回归（extras/sandbox/admin）通过。
 - [ ] 阶段三：前端可视化、审核页与入口
 - [ ] 阶段四：回归验收与文档收尾

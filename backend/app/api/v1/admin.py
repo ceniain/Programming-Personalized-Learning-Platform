@@ -449,6 +449,10 @@ def _question_out(q: Question) -> dict:
         "reference_solutions": json.loads(q.reference_solutions_json) if q.reference_solutions_json else None,
         "concept_rubric": q.concept_rubric,
         "explanation": q.explanation,
+        "source": q.source,
+        "generation_id": q.generation_id,
+        "candidate_id": q.candidate_id,
+        "version": q.version,
     }
 
 

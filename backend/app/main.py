@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import admin, admin_kb, auth, chat, code, profile, question_gen, student, student_extras
+from app.api.v1 import admin, admin_kb, admin_question_review, auth, chat, code, profile, question_gen, student, student_extras
 from app.core.config import settings, validate_security_settings
 from app.core.logging_guard import SecretFilter
 from app.core.middleware import (
@@ -66,6 +66,7 @@ app.include_router(code.router, prefix="/api/v1")
 app.include_router(student.router, prefix="/api/v1")
 app.include_router(student_extras.router, prefix="/api/v1")
 app.include_router(question_gen.router, prefix="/api/v1")
+app.include_router(admin_question_review.router, prefix="/api/v1")
 app.include_router(profile.router, prefix="/api/v1")
 
 
