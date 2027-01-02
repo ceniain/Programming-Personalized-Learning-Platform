@@ -7,40 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models.answer import AnswerRecord
 from app.models.course import Course, KnowledgePoint
 from app.models.enrollment import UserCourseEnrollment
 from app.models.log import CodeRun
 from app.models.profile import LearningPath, PathNode, Profile
 from app.models.user import User
 from app.services.path_service import get_mastery
+from app.services.streak import calc_streak_days
 
 router = APIRouter(prefix="/profile", tags=["学情画像"])
-
-
-def _calc_streak(db: Session, user_id: int) -> int:
-    """按学习行为日期（作答记录 / 代码运行）计算连续学习天数，截至今天或昨天。"""
-    dates: set[date] = set()
-    for (dt,) in db.query(AnswerRecord.created_at).filter(AnswerRecord.user_id == user_id).all():
-        if dt is not None:
-            dates.add(dt.date())
-    for (dt,) in db.query(CodeRun.created_at).filter(CodeRun.user_id == user_id).all():
-        if dt is not None:
-            dates.add(dt.date())
-    if not dates:
-        return 0
-    today = date.today()
-    if today in dates:
-        cur = today
-    elif (today - timedelta(days=1)) in dates:
-        cur = today - timedelta(days=1)
-    else:
-        return 0
-    streak = 0
-    while cur in dates:
-        streak += 1
-        cur -= timedelta(days=1)
-    return streak
 
 
 @router.get("/me")
@@ -50,7 +25,7 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     enrolled = db.query(UserCourseEnrollment).filter(UserCourseEnrollment.user_id == user.id).all()
 
     # 连续学习天数：实时按行为日期计算并回写画像
-    streak_days = _calc_streak(db, user.id)
+    streak_days = calc_streak_days(db, user.id)
     if profile is None:
         profile = Profile(user_id=user.id, mastery_json="{}", streak_days=streak_days)
         db.add(profile)

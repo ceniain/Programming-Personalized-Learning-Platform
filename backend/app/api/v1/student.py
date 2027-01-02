@@ -172,6 +172,14 @@ def get_path(course_id: int, user: User = Depends(get_current_user), db: Session
     ]
 
 
+@router.get("/account/overview")
+def account_overview(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """个人主页概览：学习名片统计、成就徽章、最近学习足迹与安全概览。"""
+    from app.services.account_overview import build_overview
+
+    return build_overview(db, user)
+
+
 @router.get("/behavior")
 def get_behavior(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """学习行为诊断：最新卡壳类型、各类型次数统计与最近运行记录。"""

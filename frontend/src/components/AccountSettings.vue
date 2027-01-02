@@ -91,6 +91,28 @@
 
     <el-card>
       <template #header><b>账号安全</b></template>
+      <div v-if="security" class="sec-grid">
+        <div class="sec-item">
+          <span>邮箱</span>
+          <b>{{ store.user?.email || '—' }}</b>
+        </div>
+        <div class="sec-item">
+          <span>账号状态</span>
+          <b>{{ statusText }}</b>
+        </div>
+        <div class="sec-item">
+          <span>注册时间</span>
+          <b>{{ fmtDate(store.user?.created_at) }}</b>
+        </div>
+        <div class="sec-item">
+          <span>上次登录</span>
+          <b>{{ fmtDateTime(security.last_login_at) }}</b>
+        </div>
+        <div class="sec-item">
+          <span>上次修改密码</span>
+          <b>{{ fmtDateTime(security.password_changed_at) }}</b>
+        </div>
+      </div>
       <div class="security-row">
         <div>
           <div class="security-title">退出其他设备</div>
@@ -116,8 +138,21 @@ import {
   type UserOut,
 } from '../api/auth'
 import { PRESET_AVATARS, avatarSrc } from '../utils/avatar'
+import type { AccountOverview } from '../api/student'
+
+const props = defineProps<{ security?: AccountOverview['security'] | null }>()
 
 const store = useUserStore()
+const security = computed(() => props.security)
+const statusText = computed(() => ((security.value?.status ?? store.user?.status ?? 1) === 1 ? '正常' : '已禁用'))
+
+function fmtDate(v?: string | null) {
+  return v ? v.replace('T', ' ').slice(0, 10) : '—'
+}
+
+function fmtDateTime(v?: string | null) {
+  return v ? v.replace('T', ' ').slice(0, 16) : '暂无记录'
+}
 const profile = reactive({ nickname: '', bio: '' })
 const pwd = reactive({ old: '', new1: '', new2: '' })
 const profileBusy = ref(false)
@@ -362,6 +397,29 @@ async function onLogoutOthers() {
   margin-left: 12px;
   font-size: 12px;
   color: var(--muted, #9c8a82);
+}
+.sec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border-light, #efe8de);
+}
+.sec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sec-item span {
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+}
+.sec-item b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink, #4a3b36);
+  word-break: break-all;
 }
 .security-row {
   display: flex;

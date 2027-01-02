@@ -176,6 +176,41 @@ export async function getProfile(): Promise<ProfileData> {
   return data
 }
 
+export interface AccountBadge {
+  key: string
+  name: string
+  desc: string
+  icon: string
+  earned: boolean
+}
+
+export interface AccountOverview {
+  user: {
+    id: number
+    email: string
+    nickname: string | null
+    bio: string | null
+    avatar_url: string | null
+    created_at: string | null
+  }
+  courses: { id: number; name: string; code: string }[]
+  stats: {
+    streak_days: number
+    mastered_kps: number
+    passed_problems: number
+    qa_count: number
+    onboarding_done: number
+  }
+  badges: AccountBadge[]
+  recent: { type: string; title: string; time: string | null; link?: string }[]
+  security: { status: number; last_login_at: string | null; password_changed_at: string | null }
+}
+
+export async function getAccountOverview(): Promise<AccountOverview> {
+  const { data } = await http.get('/student/account/overview')
+  return data
+}
+
 export interface CodeCheck {
   language: string
   status: string

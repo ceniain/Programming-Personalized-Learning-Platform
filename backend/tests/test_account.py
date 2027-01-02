@@ -1,4 +1,5 @@
 import io
+import json
 import uuid
 
 from fastapi.testclient import TestClient
@@ -87,6 +88,115 @@ def test_avatar_preset_upload_read_and_reset():
     assert r.status_code == 200, r.text
     assert r.json()["avatar_url"] is None
     assert c.get("/api/v1/auth/avatar/me").status_code == 404
+
+
+def test_account_overview_structure_and_auth():
+    c = TestClient(app)
+    _register(c, "acct_overview")
+    r = c.get("/api/v1/student/account/overview")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    for k in ("user", "stats", "badges", "recent", "security", "courses"):
+        assert k in data
+    assert len(data["badges"]) == 6
+    assert all(b["earned"] is False for b in data["badges"])
+    assert data["recent"] == []
+    assert data["stats"]["passed_problems"] == 0
+    assert data["stats"]["mastered_kps"] == 0
+    # 未登录不可访问
+    assert TestClient(app).get("/api/v1/student/account/overview").status_code == 401
+
+
+def test_account_overview_reflects_learning_activity():
+    from datetime import datetime
+
+    from app.db.session import SessionLocal
+    from app.models.answer import AnswerRecord
+    from app.models.audit import AuditLog
+    from app.models.course import Course, KnowledgePoint
+    from app.models.enrollment import UserCourseEnrollment
+    from app.models.log import QaLog
+    from app.models.profile import LearningPath, PathNode, Profile
+    from app.models.question import Question
+
+    c = TestClient(app)
+    email = _register(c, "acct_overview_data")
+    uid = c.get("/api/v1/auth/me").json()["id"]
+    db = SessionLocal()
+    course = db.query(Course).first()
+    kp = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course.id).first()
+    q = db.query(Question).filter(Question.course_id == course.id).first()
+    ids: dict[str, int] = {}
+    try:
+        db.add(Profile(user_id=uid, mastery_json=json.dumps({str(kp.id): 95})))
+        db.add(UserCourseEnrollment(user_id=uid, course_id=course.id))
+        path = LearningPath(user_id=uid, course_id=course.id)
+        db.add(path)
+        db.flush()
+        node = PathNode(path_id=path.id, kp_id=kp.id, status="mastered", interval_days=1)
+        db.add(node)
+        ans = AnswerRecord(
+            user_id=uid,
+            question_id=q.id,
+            course_id=course.id,
+            kp_id=kp.id,
+            question_type=q.type,
+            source="node",
+            is_correct=1,
+        )
+        db.add(ans)
+        qa = QaLog(user_id=uid, question="什么是递归", answer="函数调用自身")
+        db.add(qa)
+        login_log = AuditLog(actor_id=uid, action="login_success", target_type="user", target_id=uid)
+        pwd_log = AuditLog(actor_id=uid, action="auth_change_password", target_type="user", target_id=uid)
+        db.add(login_log)
+        db.add(pwd_log)
+        db.commit()
+        ids = {
+            "answer_records": ans.id,
+            "qa_logs": qa.id,
+            "path_nodes": node.id,
+            "learning_paths": path.id,
+            "audit_logs_1": login_log.id,
+            "audit_logs_2": pwd_log.id,
+        }
+
+        r = c.get("/api/v1/student/account/overview")
+        assert r.status_code == 200, r.text
+        data = r.json()
+        stats = data["stats"]
+        assert stats["streak_days"] >= 1
+        assert stats["mastered_kps"] == 1
+        assert stats["passed_problems"] == 1
+        assert stats["qa_count"] == 1
+        earned = {b["key"]: b["earned"] for b in data["badges"]}
+        assert earned["first_problem"] is True
+        assert earned["first_review"] is True
+        assert earned["first_onboarding"] is False
+        assert data["recent"], data["recent"]
+        assert {item["type"] for item in data["recent"]} >= {"submission", "qa"}
+        assert data["security"]["last_login_at"] is not None
+        assert data["security"]["password_changed_at"] is not None
+        assert any(co["id"] == course.id for co in data["courses"])
+        assert data["user"]["email"] == email
+    finally:
+        from sqlalchemy import text
+
+        db.rollback()
+        for key, table in [
+            ("answer_records", "answer_records"),
+            ("qa_logs", "qa_logs"),
+            ("path_nodes", "path_nodes"),
+            ("learning_paths", "learning_paths"),
+            ("audit_logs_1", "audit_logs"),
+            ("audit_logs_2", "audit_logs"),
+        ]:
+            if ids.get(key):
+                db.execute(text(f"DELETE FROM {table} WHERE id = :id"), {"id": ids[key]})
+        db.execute(text("DELETE FROM user_course_enrollments WHERE user_id = :uid"), {"uid": uid})
+        db.execute(text("DELETE FROM profiles WHERE user_id = :uid"), {"uid": uid})
+        db.commit()
+        db.close()
 
 
 def test_logout_others_keeps_current_session():
