@@ -25,7 +25,10 @@
               <b>学习笔记</b>
               <span class="note-chapter-now">{{ currentChapterName }}</span>
             </div>
-            <button type="button" class="note-close" aria-label="收起学习笔记" @click="open = false">×</button>
+            <div class="note-head-actions">
+              <button type="button" class="note-all-btn" @click="openAllNotes">全部笔记</button>
+              <button type="button" class="note-close" aria-label="收起学习笔记" @click="open = false">×</button>
+            </div>
           </header>
 
           <div class="note-chapter-row">
@@ -68,13 +71,48 @@
         </div>
       </section>
     </transition>
+
+    <el-dialog v-model="allVisible" title="全部学习笔记" width="640px" append-to-body>
+      <div class="all-notes-toolbar">
+        <el-input
+          v-model="allKeyword"
+          size="small"
+          clearable
+          placeholder="搜索课程、章节或笔记内容"
+          style="width: 260px"
+        />
+        <span class="all-notes-count">共 {{ allNotes.length }} 条</span>
+      </div>
+      <div v-if="allLoading" class="all-notes-loading">加载中…</div>
+      <el-empty
+        v-else-if="!filteredAllNotes.length"
+        :image-size="56"
+        :description="allNotes.length ? '没有匹配的笔记' : '还没有保存任何学习笔记'"
+      />
+      <div v-else class="all-notes-list">
+        <article v-for="n in filteredAllNotes" :key="n.kp_id" class="all-note-item">
+          <div class="all-note-head">
+            <div class="all-note-title">
+              <b>{{ n.kp_name }}</b>
+              <span v-if="n.course_name" class="all-note-course">{{ n.course_name }}</span>
+            </div>
+            <span class="all-note-time">{{ fmtTime(n.updated_at) }}</span>
+          </div>
+          <p class="all-note-content">{{ n.content }}</p>
+          <div class="all-note-foot">
+            <el-button link type="primary" size="small" @click="goChapter(n)">去该章节</el-button>
+          </div>
+        </article>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getGraph, getNote, listNotes, saveNote as saveNoteApi } from '../api/student'
+import { getGraph, getNote, listNotes, saveNote as saveNoteApi, type NoteItem } from '../api/student'
 
 const props = defineProps<{
   courseId: number
@@ -82,7 +120,12 @@ const props = defineProps<{
   kpName?: string
 }>()
 
+const router = useRouter()
 const open = ref(false)
+const allVisible = ref(false)
+const allLoading = ref(false)
+const allKeyword = ref('')
+const allNotes = ref<NoteItem[]>([])
 const chapters = ref<{ id: number; name: string }[]>([])
 const loadingChapters = ref(false)
 const selectedKpId = ref<number>(props.kpId)
@@ -100,6 +143,13 @@ const currentChapterName = computed(() => {
   return c?.name || props.kpName || ''
 })
 const hasCurrentNote = computed(() => noteKpIds.value.has(props.kpId))
+const filteredAllNotes = computed(() => {
+  const kw = allKeyword.value.trim().toLowerCase()
+  if (!kw) return allNotes.value
+  return allNotes.value.filter((n) =>
+    `${n.course_name || ''} ${n.kp_name} ${n.content}`.toLowerCase().includes(kw),
+  )
+})
 
 function chapterLabel(c: { id: number; name: string }) {
   return noteKpIds.value.has(c.id) ? `${c.name} · 已有笔记` : c.name
@@ -148,9 +198,34 @@ async function loadNote(kpId: number) {
 
 async function openPanel() {
   open.value = true
+  window.dispatchEvent(new CustomEvent('floating-ball-open', { detail: 'note' }))
   if (loadedKpId.value !== selectedKpId.value || !loadedKpId.value) {
     await loadNote(selectedKpId.value)
   }
+}
+
+function onOtherBall(e: Event) {
+  if ((e as CustomEvent).detail !== 'note') open.value = false
+}
+
+async function openAllNotes() {
+  allVisible.value = true
+  allLoading.value = true
+  allKeyword.value = ''
+  try {
+    allNotes.value = await listNotes()
+  } catch (e: any) {
+    allNotes.value = []
+    ElMessage.error(e?.message || '全部笔记加载失败')
+  } finally {
+    allLoading.value = false
+  }
+}
+
+function goChapter(note: NoteItem) {
+  allVisible.value = false
+  open.value = false
+  router.push({ path: `/student/learn/${note.kp_id}`, query: { kp_id: String(note.kp_id), name: note.kp_name } })
 }
 
 async function onChapterChange(nextId: number) {
@@ -240,10 +315,13 @@ watch(
 )
 
 onMounted(async () => {
+  window.addEventListener('floating-ball-open', onOtherBall)
   await loadChapters()
   selectedKpId.value = props.kpId
   ensureChapter(props.kpId, props.kpName)
 })
+
+onBeforeUnmount(() => window.removeEventListener('floating-ball-open', onOtherBall))
 </script>
 
 <style scoped>
@@ -345,6 +423,26 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.note-head-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.note-all-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #2f6b5a;
+  background: rgba(255, 253, 248, 0.68);
+  border: 1px solid #7fb6bd;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.note-all-btn:hover {
+  color: var(--brown, #775c55);
+  border-color: var(--brown, #775c55);
+}
 .note-close {
   flex-shrink: 0;
   width: 24px;
@@ -436,6 +534,79 @@ onMounted(async () => {
 .note-pop-leave-to {
   opacity: 0;
   transform: scale(0.94) translateY(6px);
+}
+
+.all-notes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.all-notes-count {
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+}
+.all-notes-loading {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted, #9c8a82);
+}
+.all-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.all-note-item {
+  padding: 12px 14px;
+  background: var(--surface, #fffdf8);
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: 6px;
+}
+.all-note-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.all-note-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink, #4a3b36);
+}
+.all-note-title b {
+  font-size: 14px;
+}
+.all-note-course {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--mint-dark, #2f6b5a);
+  background: var(--mint, #d5eae3);
+  border-radius: 2px;
+}
+.all-note-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted, #9c8a82);
+}
+.all-note-content {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink, #4a3b36);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.all-note-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 @media (max-width: 640px) {

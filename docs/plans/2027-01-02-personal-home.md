@@ -661,3 +661,7 @@ git -c http.sslVerify=false push origin main
 - 学习笔记从个人主页标签页迁出，改为知识点学习页右下角悬浮球（frontend/src/components/NoteBall.vue）。
 - 笔记面板支持按章节（当前课程知识点）选择与保存，背景使用 frontend/src/assets/notepad.png。
 - 保留既有 user_notes 按知识点/章节存储接口，个人主页移除「学习笔记」标签页与旧 NotesPanel 组件。
+
+## V1.22 补充（2027-01-02）
+- 知识点学习页新增粉色 AI 答疑悬浮球（frontend/src/components/AiBall.vue），与笔记悬浮球并排，面板互斥；支持快捷提问、流式回答、参考片段与完整页面入口。
+- 笔记面板新增「全部笔记」统一查看，复用 GET /api/v1/student/notes，支持搜索及跳转章节。

@@ -111,6 +111,7 @@
     </el-card>
 
     <NoteBall v-if="kp" :course-id="kp.course_id" :kp-id="kpId" :kp-name="kp.name || kpName" />
+    <AiBall v-if="kp" :course-id="kp.course_id" :kp-id="kpId" :kp-name="kp.name || kpName" />
   </div>
 </template>
 
@@ -119,6 +120,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import NoteBall from '../../components/NoteBall.vue'
+import AiBall from '../../components/AiBall.vue'
 import {
   getExercises,
   getKnowledge,
