@@ -17,7 +17,8 @@
 
 - 可视化本身不能保证质量，它提供过程可见、可解释、可追溯、可演示；
 - 质量由**严格质量门禁**保证：结构化校验、知识点对齐、查重与变式有效性、RAG 依据、出题专用 Guardian、代码沙箱参考解与测试用例验证；
-- 校验不通过的候选题不展示、不入库。
+- 校验不通过的候选题不展示、不入库；
+- 通过自动校验不等于直接发布：还需管理员人工审核，审核通过后才能发布给学生；题目保留版本快照与发布记录，便于追溯、修订与回滚。
 
 ## 2. 用户确认的关键决策
 
@@ -25,7 +26,7 @@
 |---|---|
 | 首期题型 | 概念题与编程题同步覆盖 |
 | 可视化形态 | 实时过程 + 结果溯源：SSE 实时点亮节点，完成后保留可展开的溯源卡片与历史记录 |
-| 质量与入库策略 | 严格门禁 + 通过后自动写入正式题库（标记 AI 来源，可追溯、可下架） |
+| 质量与发布策略 | 结构化约束 + 独立校验 + 沙箱执行 + 查重 + 修复上限 + 人工审核 + 题目版本管理；明确区分“生成成功 / 校验通过 / 人工审核通过 / 已对学生发布”四个状态，只有已发布题目才对学生可见 |
 | 编程题语言 | 按课程方向 `course.language` 自动适配 Python/C/C++；计算机网络方向只出概念题 |
 | 架构方案 | 方案 A：独立出题状态图 + SSE 事件流 + 生成溯源表，与现有答疑图解耦 |
 
@@ -50,10 +51,21 @@ IntentParser → Retriever → Generator → QualityValidator → CodeVerifier(�
         │                                           └─ 查重/结构校验
         ▼
 ai_question_generations（完整 trace + 校验报告）
-questions（source='ai', generation_id）——通过门禁后自动入库
+ai_question_candidates（候选题版本快照 + 生命周期状态 + 校验/审核记录）
+questions（source='ai', generation_id, candidate_id, version）——仅人工审核并发布后写入
 ```
 
 每个节点通过事件回调发出 trace 事件，由 API 层包装为 SSE 推送给前端；完整 trace 同步落库，支持刷新回看。
+
+题目生命周期独立于生成过程：
+
+```
+生成成功 generated ──自动校验通过──> validated ──管理员审核通过──> approved ──发布──> published
+        │                                │                              │
+        └──自动校验拒绝──> rejected       └──人工审核拒绝──> review_rejected
+```
+
+`generated`（生成成功）、`validated`（校验通过）、`approved`（人工审核通过）、`published`（已对学生发布）四个状态必须显式区分并落库；只有 `published` 的题目进入正式题库并对学生可见，`validated` 的题目进入管理员审核队列。
 
 ## 5. 出题模式与用户入口
 
@@ -155,15 +167,25 @@ questions（source='ai', generation_id）——通过门禁后自动入库
 - 校验失败允许带原因修复重试一次；仍失败则拒绝；
 - 入库题目复用现有 `questions` 判题字段（`starter_code`、`test_cases_json`、`reference_solutions_json` 等），确保现有作答/判分链路可直接使用。
 
-### 7.4 自动入库策略
+### 7.4 人工审核、发布与版本管理
 
-- 通过的题目写入 `questions`：
-  - `source='ai'`，`generation_id` 关联生成记录；
-  - 正常出现在题单/知识点练习中，可被作答并计入统计；
-  - 管理员题库展示“AI 生成”来源标识，可按现有管理能力删除/下架；
-- `ai_question_generations` 保存请求参数、每个节点摘要与明细、校验报告、拒绝原因、入库题目 ID、耗时；
-- 部分候选通过时只入库通过项并标记 `partial`；全部候选未通过时 `failed`，不入库；
-- 生成记录与题目关联，便于追溯与回滚。
+质量由七部分共同保证：**结构化约束、独立校验、沙箱执行、查重、修复上限、人工审核、题目版本管理**。
+
+1. **自动通过后进入审核队列**：候选通过全部自动门禁后，状态由 `generated` 变为 `validated`（校验通过），但**不直接写入正式题库**；生成结果向学生展示“校验通过，等待人工审核”，学生不可作答。
+2. **管理员人工审核**：
+   - 管理员查看候选题完整内容、知识点、自动校验报告、RAG 引用与沙箱验证摘要；
+   - 审核通过：状态 `validated → approved`（人工审核通过），记录审核人、时间与备注；
+   - 审核拒绝：状态 `validated → review_rejected`，记录拒绝原因，不发布；
+   - 管理员审核是独立于模型与自动校验的人工门禁，不能由自动校验替代。
+3. **发布后才对学生可见**：
+   - 管理员对 `approved` 候选执行发布，状态 `approved → published`（已对学生发布）；
+   - 发布时写入或更新 `questions` 正式题库（`source='ai'`, `generation_id`, `candidate_id`, `version`），此后学生才能在题单/知识点练习中作答并计入统计；
+   - 未发布候选仅学生本人（在生成历史中查看状态）与管理员可见。
+4. **题目版本管理**：
+   - 每个候选题保存不可变的版本快照（`ai_question_candidates.version`、`root_id`、`parent_candidate_id`），重新生成或修订产生新版本，旧版本继续保留；
+   - 发布新版本时更新 `questions.candidate_id` 与 `questions.version`，旧版本标记为历史版本，不覆盖历史校验与审核记录；
+   - 管理员题库展示“AI 生成”和当前版本号；下架/删除沿用现有题库管理能力，候选历史仍可追溯。
+5. **修复上限**：单候选自动修复最多 1 次，超过上限仍失败则 `rejected`，不进入人工审核；生成记录 `ai_question_generations` 保存请求参数、节点事件、RAG 引用、校验报告与耗时，候选 `ai_question_candidates` 保存内容快照、状态、版本、校验与审核记录。
 
 ## 8. 数据模型与接口
 
@@ -175,15 +197,27 @@ questions（source='ai', generation_id）——通过门禁后自动入库
   - `mode`：`request / example / weak`
   - `course_id`、`kp_id`（可空或记录主知识点）
   - `request_json`：请求参数快照（不含敏感信息）
-  - `status`：`passed / partial / failed`
+  - `status`：`generated / failed`（生成记录层面；候选题生命周期在候选表单独记录）
   - `trace_json`：节点事件列表 + RAG 引用 + 校验报告 + 拒绝原因
-  - `question_ids_json`：入库题目 ID 列表
+  - `question_ids_json`：已发布题目 ID 列表（发布后回填）
   - `duration_ms`
   - `created_at`
+- 新表 `ai_question_candidates`（候选题与不可变版本快照）：
+  - `id` 主键
+  - `generation_id` 外键/索引
+  - `user_id`、`course_id`、`kp_id`、`question_type`、`language`、`difficulty`
+  - `payload_json`：题面选项/答案/解析或编程题签名/初始代码/参考解/测试用例
+  - `status`：`generated / validated / rejected / approved / review_rejected / published`（另有可选 `offline`）
+  - `version INT NOT NULL DEFAULT 1`、`root_id BIGINT NULL`、`parent_candidate_id BIGINT NULL`
+  - `validation_json`、`review_json`（审核人、时间、备注/拒绝原因）
+  - `question_id BIGINT NULL`（发布后关联正式题库 ID）
+  - `created_at`、`updated_at`、`published_at`
 - `questions` 表新增：
   - `source VARCHAR(16) NOT NULL DEFAULT 'bank'`（`bank / ai`）
   - `generation_id BIGINT NULL`，索引
-- 兼容性：历史题目默认 `source='bank'`；现有题单/判分接口不受影响。
+  - `candidate_id BIGINT NULL`（当前已发布候选版本）
+  - `version INT NOT NULL DEFAULT 1`（已发布版本号）
+- 兼容性：历史题目默认 `source='bank'`、`version=1`；现有题单/判分接口不受影响。
 
 ### 8.2 后端接口（前缀 `/api/v1/student`，均需登录）
 
@@ -204,7 +238,13 @@ questions（source='ai', generation_id）——通过门禁后自动入库
 - `GET /questions/generate/traces?limit=10`：
   - 当前用户最近生成记录列表（摘要：模式、方向/知识点、状态、入库数量、耗时、时间）。
 - `GET /questions/generate/traces/{id}`：
-  - 当前用户单条记录完整 trace 与入库题目公共字段；越权返回 403，不存在 404。
+  - 当前用户单条记录完整 trace、候选生命周期状态（生成成功/校验通过/审核中/已发布等）与已发布题目公共字段；越权返回 403，不存在 404。
+- 管理员审核接口（前缀 `/api/v1/admin`，需管理员权限）：
+  - `GET /question-candidates?status=validated&course_id=&limit=`：候选审核队列；
+  - `GET /question-candidates/{id}`：候选题完整内容、版本历史、自动校验报告、RAG 引用、沙箱摘要、审核记录；
+  - `POST /question-candidates/{id}/approve`：`validated → approved`，记录审核人与备注；
+  - `POST /question-candidates/{id}/reject`：`validated → review_rejected`，必填拒绝原因；
+  - `POST /question-candidates/{id}/publish`：`approved → published`，写入/更新 `questions`（source=ai、generation_id、candidate_id、version）；已发布题目的新版本走新候选发布并更新 `questions.version/candidate_id`。
 
 ### 8.3 前端接口与文件
 
@@ -228,7 +268,7 @@ questions（source='ai', generation_id）——通过门禁后自动入库
 
 ## 10. 测试与验收
 
-### 10.1 后端测试（`backend/tests/test_question_gen.py` 等）
+### 10.1 后端测试（`backend/tests/test_question_gen.py`、`backend/tests/test_question_review.py` 等）
 
 - 意图解析：三种模式参数校验、非法知识点/方向/数量/文本长度、语言映射、网络方向拒绝编程题。
 - 质量校验：
@@ -237,7 +277,9 @@ questions（source='ai', generation_id）——通过门禁后自动入库
   - Guardian 失败触发一次修复重试，仍失败拒绝；
   - 编程题参考解沙箱通过才入库，用例失败/超时拒绝；
   - RAG 未命中失败且不出题。
-- 自动入库：通过题写入 `questions` 且 `source='ai'`、`generation_id` 关联；部分通过只入通过项；全失败不入库；trace 完整落库。
+- 状态与发布：候选初始 `generated`；自动校验通过变为 `validated`、失败变为 `rejected`；`validated` 不写入 `questions`；管理员审核 `approved/review_rejected`；仅 `published` 写入 `questions` 且 `source='ai'`、`generation_id`、`candidate_id`、`version` 关联；部分通过只保留通过候选；全失败不产生可发布候选；trace 完整落库。
+- 人工审核与版本管理：非管理员不可访问审核接口；审核拒绝需填原因；重复审核/非法状态转移返回 400/409；发布新版本更新 `questions.version/candidate_id` 且旧版本候选与审核记录保留可查；管理员题库展示 AI 来源与版本号。
+- 验收：学生端生成结果与历史能明确显示“生成成功 / 校验通过（待人工审核）/ 人工审核通过 / 已发布”不同状态，未发布题目不出现在题单与知识点练习中。
 - SSE：事件顺序包含节点 running/final 状态与最终 result/error；异常时返回 error。
 - 接口安全：未登录 401、无 CSRF 403、越权查看他人 trace 403、限流 429。
 - 回归：现有全量测试通过、`verify_security.py` 通过。
@@ -258,8 +300,8 @@ questions（source='ai', generation_id）——通过门禁后自动入库
 实现计划拆分为可独立验证的阶段：
 
 1. **阶段一：数据与流水线骨架**：迁移表/字段、出题状态图节点与 SSE 事件、生成记录落库、请求校验与限流、模拟模型单元测试。
-2. **阶段二：质量门禁与自动入库**：结构/查重/变式有效性/RAG 依据/Guardian、代码沙箱验证（Python/C/C++ 按方向适配）、自动入库与题目字段兼容、完整测试。
-3. **阶段三：前端可视化与入口**：Generate.vue、GenerateTrace.vue、SSE 实时流程、RAG 引用与校验明细、历史回看、题单/知识点/错题本入口、浏览器验收。
+2. **阶段二：质量门禁与人工审核闭环**：结构/查重/变式有效性/RAG 依据/Guardian、代码沙箱验证（Python/C/C++ 按方向适配）、修复上限、人工审核接口、发布入库与题目版本管理、完整测试。
+3. **阶段三：前端可视化、审核页与入口**：Generate.vue、GenerateTrace.vue、SSE 实时流程、RAG 引用与校验明细、候选生命周期状态展示、历史回看、管理员审核页、题单/知识点/错题本入口、浏览器验收。
 4. **阶段四：回归与文档收尾**：全量测试、安全验收、构建、浏览器验收、需求文档与实现计划更新、GitHub 推送。
 
 ## 12. 未来工作
