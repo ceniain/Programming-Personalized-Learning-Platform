@@ -14,8 +14,9 @@
           <span v-show="!collapsed" class="nav-label">{{ item.label }}</span>
         </el-menu-item>
       </el-menu>
-      <div v-show="!collapsed" class="aside-user">
-        <span class="avatar">{{ initial }}</span>
+      <div v-show="!collapsed" class="aside-user is-link" title="进入个人主页" @click="$router.push('/admin/account')">
+        <img v-if="avatarUrlSrc" :src="avatarUrlSrc" class="avatar avatar-img" alt="头像" />
+        <span v-else class="avatar">{{ initial }}</span>
         <div class="user-meta">
           <span class="user-name">{{ nickname }}</span>
           <span class="user-role">管理员 · 平台运营</span>
@@ -32,7 +33,7 @@
           <span class="admin-badge">管理后台</span>
         </div>
         <div class="header-right">
-          <span class="nickname">{{ nickname }}</span>
+          <span class="nickname is-link" title="进入个人主页" @click="$router.push('/admin/account')">{{ nickname }}</span>
           <el-button link class="logout-btn" @click="onLogout">退出登录</el-button>
         </div>
       </el-header>
@@ -48,6 +49,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '../../components/NavIcon.vue'
 import { useUserStore } from '../../store/user'
+import { avatarSrc } from '../../utils/avatar'
 
 const route = useRoute()
 const router = useRouter()
@@ -66,8 +68,12 @@ const menus = [
   { path: '/admin/template', label: '路径模板', icon: 'template' },
 ]
 
-const pageTitle = computed(() => menus.find((m) => m.path === route.path)?.label || '管理后台')
+const pageTitle = computed(() => {
+  if (route.path === '/admin/account') return '个人主页'
+  return menus.find((m) => m.path === route.path)?.label || '管理后台'
+})
 const nickname = computed(() => store.user?.nickname || store.user?.email || '管理员')
+const avatarUrlSrc = computed(() => avatarSrc(store.user?.avatar_url))
 const initial = computed(() => (nickname.value || '管').slice(0, 1).toUpperCase())
 
 async function onLogout() {

@@ -22,6 +22,7 @@ const router = createRouter({
         { path: 'code', name: 'code', component: () => import('../views/student/CodeEditor.vue') },
         { path: 'problems', name: 'problems', component: () => import('../views/student/ProblemList.vue') },
         { path: 'profile', name: 'profile', component: () => import('../views/student/Profile.vue') },
+        { path: 'account', name: 'account', component: () => import('../views/student/Account.vue') },
       ],
     },
     {
@@ -37,6 +38,7 @@ const router = createRouter({
         { path: 'questions', name: 'admin-questions', component: () => import('../views/admin/Questions.vue') },
         { path: 'messages', name: 'admin-messages', component: () => import('../views/admin/Messages.vue') },
         { path: 'template', name: 'admin-template', component: () => import('../views/admin/Template.vue') },
+        { path: 'account', name: 'admin-account', component: () => import('../views/admin/Account.vue') },
       ],
     },
   ],

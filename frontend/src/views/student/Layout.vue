@@ -14,8 +14,9 @@
           <span v-show="!collapsed" class="nav-label">{{ item.label }}</span>
         </el-menu-item>
       </el-menu>
-      <div v-show="!collapsed" class="aside-user">
-        <span class="avatar">{{ initial }}</span>
+      <div v-show="!collapsed" class="aside-user is-link" title="进入个人主页" @click="$router.push('/student/account')">
+        <img v-if="avatarUrlSrc" :src="avatarUrlSrc" class="avatar avatar-img" alt="头像" />
+        <span v-else class="avatar">{{ initial }}</span>
         <div class="user-meta">
           <span class="user-name">{{ nickname }}</span>
           <span class="user-role">学生 · 学习进行中</span>
@@ -31,7 +32,7 @@
           <span class="page-title">{{ pageTitle }}</span>
         </div>
         <div class="header-right">
-          <span class="nickname">{{ nickname }}</span>
+          <span class="nickname is-link" title="进入个人主页" @click="$router.push('/student/account')">{{ nickname }}</span>
           <el-button link class="logout-btn" @click="onLogout">退出登录</el-button>
         </div>
       </el-header>
@@ -47,6 +48,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '../../components/NavIcon.vue'
 import { useUserStore } from '../../store/user'
+import { avatarSrc } from '../../utils/avatar'
 
 const route = useRoute()
 const router = useRouter()
@@ -70,10 +72,12 @@ const pageTitle = computed(() => {
   if (p.startsWith('/student/graph/')) return '知识图谱'
   if (p.startsWith('/student/learn/')) return '知识点学习'
   if (p.startsWith('/student/onboarding/')) return '入学测评'
+  if (p === '/student/account') return '个人主页'
   return menus.find((m) => m.path === p)?.label || '学习中心'
 })
 
 const nickname = computed(() => store.user?.nickname || store.user?.email || '同学')
+const avatarUrlSrc = computed(() => avatarSrc(store.user?.avatar_url))
 const initial = computed(() => (nickname.value || '同').slice(0, 1).toUpperCase())
 
 async function onLogout() {

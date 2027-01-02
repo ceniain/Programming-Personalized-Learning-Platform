@@ -1,6 +1,7 @@
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -11,7 +12,22 @@ from app.core.rate_limit import limiter
 from app.core.security import hash_password, verify_password
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import ChangePasswordRequest, LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.schemas.auth import (
+    AvatarPresetRequest,
+    ChangePasswordRequest,
+    LoginRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserOut,
+)
+from app.services.avatar_service import (
+    MAX_BYTES,
+    PRESET_IDS,
+    avatar_file_path,
+    remove_avatar_file,
+    validate_and_save_avatar,
+)
 
 router = APIRouter(prefix="/auth", tags=["认证"])
 
@@ -174,6 +190,141 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@router.patch("/profile", response_model=UserOut)
+def update_profile(
+    body: ProfileUpdateRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if body.nickname is not None:
+        user.nickname = body.nickname
+    if body.bio is not None:
+        user.bio = body.bio
+    db.commit()
+    db.refresh(user)
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="profile_update",
+        target_type="user",
+        target_id=user.id,
+        ip=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return user
+
+
+@router.put("/avatar/preset", response_model=UserOut)
+def set_avatar_preset(
+    body: AvatarPresetRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if body.preset_id not in PRESET_IDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="不支持的预设头像")
+    remove_avatar_file(user.avatar_url)
+    user.avatar_url = f"preset:{body.preset_id}"
+    db.commit()
+    db.refresh(user)
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="avatar_update",
+        target_type="user",
+        target_id=user.id,
+        detail={"mode": "preset", "preset_id": body.preset_id},
+        ip=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return user
+
+
+@router.post("/avatar", response_model=UserOut)
+async def upload_avatar(
+    request: Request,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    data = await file.read(MAX_BYTES + 1)
+    await file.close()
+    try:
+        new_url = validate_and_save_avatar(user.id, data)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    remove_avatar_file(user.avatar_url)
+    user.avatar_url = new_url
+    db.commit()
+    db.refresh(user)
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="avatar_update",
+        target_type="user",
+        target_id=user.id,
+        detail={"mode": "upload"},
+        ip=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return user
+
+
+@router.delete("/avatar", response_model=UserOut)
+def reset_avatar(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    remove_avatar_file(user.avatar_url)
+    user.avatar_url = None
+    db.commit()
+    db.refresh(user)
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="avatar_update",
+        target_type="user",
+        target_id=user.id,
+        detail={"mode": "reset"},
+        ip=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return user
+
+
+@router.get("/avatar/me")
+def get_my_avatar(user: User = Depends(get_current_user)):
+    path = avatar_file_path(user.avatar_url)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="尚未上传头像")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.post("/logout-others")
+def logout_others(
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user.token_version = int(user.token_version or 0) + 1
+    db.commit()
+    token = create_access_token(user.id, user.role, user.token_version)
+    _set_auth_cookies(response, token)
+    write_audit(
+        db,
+        actor_id=user.id,
+        action="auth_logout_others",
+        target_type="user",
+        target_id=user.id,
+        ip=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return {"ok": True}
 
 
 @router.post("/change-password")

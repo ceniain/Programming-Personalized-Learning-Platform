@@ -310,6 +310,25 @@ body {
   border: 1px solid rgba(248, 244, 233, 0.16);
   flex-shrink: 0;
 }
+.aside-user.is-link {
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.aside-user.is-link:hover {
+  background: rgba(213, 234, 227, 0.28);
+  border-color: rgba(248, 244, 233, 0.36);
+}
+.avatar-img {
+  object-fit: cover;
+  padding: 0;
+  overflow: hidden;
+}
+.header-right .nickname.is-link {
+  cursor: pointer;
+}
+.header-right .nickname.is-link:hover {
+  filter: brightness(0.94);
+}
 .avatar {
   display: inline-flex;
   align-items: center;

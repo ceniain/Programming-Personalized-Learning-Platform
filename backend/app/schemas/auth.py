@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.security import EMAIL_RE, validate_password_strength
@@ -39,6 +41,32 @@ class ChangePasswordRequest(BaseModel):
         return v
 
 
+class ProfileUpdateRequest(BaseModel):
+    nickname: str | None = Field(default=None, max_length=20)
+    bio: str | None = Field(default=None, max_length=60)
+
+    @field_validator("nickname")
+    @classmethod
+    def check_nickname(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if len(v) < 2 or len(v) > 20:
+            raise ValueError("昵称长度需为 2~20 个字符")
+        return v
+
+    @field_validator("bio")
+    @classmethod
+    def check_bio(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        return v.strip()
+
+
+class AvatarPresetRequest(BaseModel):
+    preset_id: str = Field(..., max_length=32)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -46,7 +74,10 @@ class UserOut(BaseModel):
     email: str
     role: str
     nickname: str | None = None
+    avatar_url: str | None = None
+    bio: str | None = None
     status: int = 1
+    created_at: datetime | None = None
 
 
 class TokenResponse(BaseModel):

@@ -7,6 +7,10 @@ export interface UserInfo {
   email: string
   role: string
   nickname?: string | null
+  avatar_url?: string | null
+  bio?: string | null
+  status?: number
+  created_at?: string | null
 }
 
 export const useUserStore = defineStore('user', () => {
@@ -16,6 +20,11 @@ export const useUserStore = defineStore('user', () => {
   function setAuth(u: UserOut | UserInfo) {
     user.value = u
     loaded.value = true
+  }
+
+  function updateUser(patch: Partial<UserInfo>) {
+    if (!user.value) return
+    user.value = { ...user.value, ...patch }
   }
 
   async function fetchCurrentUser(): Promise<UserInfo | null> {
@@ -46,5 +55,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('user')
   }
 
-  return { user, setAuth, fetchCurrentUser, logout }
+  return { user, setAuth, updateUser, fetchCurrentUser, logout }
 })
