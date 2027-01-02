@@ -383,9 +383,9 @@ onBeforeUnmount(() => window.removeEventListener('floating-ball-open', onOtherBa
 .note-panel {
   position: fixed;
   right: 28px;
-  bottom: 102px;
+  bottom: 120px;
   width: min(374px, calc(100vw - 24px));
-  height: min(535px, calc(100vh - 132px));
+  height: min(535px, calc(100vh - 150px));
   background-image: url('../assets/notepad.png');
   background-repeat: no-repeat;
   background-size: 100% 100%;
@@ -616,9 +616,9 @@ onBeforeUnmount(() => window.removeEventListener('floating-ball-open', onOtherBa
   }
   .note-panel {
     right: 12px;
-    bottom: 92px;
+    bottom: 108px;
     width: calc(100vw - 24px);
-    height: min(520px, calc(100vh - 112px));
+    height: min(520px, calc(100vh - 132px));
   }
   .note-panel-inner {
     padding: 60px 28px 26px;

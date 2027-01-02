@@ -665,3 +665,7 @@ git -c http.sslVerify=false push origin main
 ## V1.22 补充（2027-01-02）
 - 知识点学习页新增粉色 AI 答疑悬浮球（frontend/src/components/AiBall.vue），与笔记悬浮球并排，面板互斥；支持快捷提问、流式回答、参考片段与完整页面入口。
 - 笔记面板新增「全部笔记」统一查看，复用 GET /api/v1/student/notes，支持搜索及跳转章节。
+
+## V1.23 补充（2027-01-02）
+- AI 答疑悬浮球改用与编程答疑助手一致的卡通形象（ai-idle/ai-thinking/ai-answer/ai-angry 四态），支持拖拽、点击展开/收起与棕色可拖动标题栏面板。
+- 保留快捷提问、流式回答、参考片段与完整页面入口，与笔记悬浮球保持互斥。
