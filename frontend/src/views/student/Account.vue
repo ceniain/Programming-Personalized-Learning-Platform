@@ -133,6 +133,8 @@ import { getAccountOverview, type AccountOverview } from '../../api/student'
 import starImg from '../../assets/decor/star.webp'
 import cupcakeImg from '../../assets/decor/cupcake.webp'
 import flowerImg from '../../assets/decor/flower.webp'
+import badgeLilyImg from '../../assets/decor/badge-lily.png'
+import badgeRoseImg from '../../assets/decor/badge-rose.png'
 import succulentImg from '../../assets/decor/succulent.webp'
 
 const TABS = ['profile', 'goals', 'favorites', 'mistakes', 'notes', 'preferences', 'settings']
@@ -168,7 +170,13 @@ const statItems = computed(() => {
   ]
 })
 
-const badgeIcons: Record<string, string> = { star: starImg, cupcake: cupcakeImg, flower: flowerImg }
+const badgeIcons: Record<string, string> = {
+  star: starImg,
+  cupcake: cupcakeImg,
+  flower: flowerImg,
+  lily: badgeLilyImg,
+  rose: badgeRoseImg,
+}
 
 function badgeIcon(icon: string) {
   return badgeIcons[icon] || starImg

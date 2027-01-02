@@ -211,7 +211,7 @@ def build_overview(db: Session, user: User) -> dict:
             "key": "streak_7",
             "name": "坚持不懈",
             "desc": "连续学习 7 天及以上",
-            "icon": "flower",
+            "icon": "lily",
             "earned": streak_days >= 7,
         },
         {
@@ -232,7 +232,7 @@ def build_overview(db: Session, user: User) -> dict:
             "key": "first_review",
             "name": "温故知新",
             "desc": "完成一次知识点练习并生成复习计划",
-            "icon": "flower",
+            "icon": "rose",
             "earned": reviewed >= 1,
         },
     ]
