@@ -9,6 +9,8 @@ from app.models.user import User
 from app.models.answer import AnswerRecord
 from app.models.message import Message
 from app.models.temp_plan import TempPlan
+from app.models.user_favorite import UserFavorite
+from app.models.user_note import UserNote
 
 __all__ = [
     "User",
@@ -30,4 +32,6 @@ __all__ = [
     "Message",
     "TempPlan",
     "AuditLog",
+    "UserFavorite",
+    "UserNote",
 ]

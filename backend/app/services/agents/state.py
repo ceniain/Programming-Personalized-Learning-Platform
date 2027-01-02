@@ -23,3 +23,4 @@ class AgentState(TypedDict, total=False):
     verify_mode: str       # 代码验证模式：strict（同步严格）/ lenient（宽松只标注）
     code_checks: list      # 代码沙箱验证结果列表
     behavior_type: str | None  # 当前学习行为卡壳类型
+    ai_style: str  # 学生偏好的 AI 回答风格（concise / detailed / encouraging）

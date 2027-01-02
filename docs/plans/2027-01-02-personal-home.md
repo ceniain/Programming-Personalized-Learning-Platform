@@ -2,7 +2,7 @@
 
 > **For Codex:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 > **执行约定（用户要求）：** 严格按阶段推进（阶段一 P0 → 阶段二 P1 → 阶段三 P2 可选）；每阶段完成后必须运行测试并通知用户，获得明确同意后才能进入下一阶段；同步更新需求文档；阶段完成后提交 GitHub。
-> **执行进度（2027-01-02）：** 阶段一（P0）Task 1-7 已完成并推送 GitHub（提交 `dbdfc1b`）；阶段二（P1）Task 8-10 已完成（后端概览聚合、前端展示层、测试/构建/浏览器验收均通过）；阶段三（P2）待用户确认后启动。
+> **执行进度（2027-01-02）：** 阶段一（P0）Task 1-7 已完成并推送 GitHub（提交 `dbdfc1b`）；阶段二（P1）Task 8-10 已完成并推送（提交 `d7f0e56`）；阶段三（P2 学习目标、收藏、错题本、笔记、偏好设置）已完成并通过测试、构建与浏览器验收。
 
 **Goal:** 为平台增加独立的个人主页（账号资料、头像、修改密码、退出其他设备）以及学习名片、成就徽章、最近学习足迹与安全概览。
 
@@ -617,14 +617,24 @@ Run:
 
 ---
 
-## 阶段三（P2，可选）：学习增强
+## 阶段三（P2）：学习增强（已完成）
 
-待用户确认后另行细化，按以下顺序独立建表与接口：
-1. 学习目标（`users.preferences_json` 存每日/每周目标 + 首页进度）
-2. 我的收藏（`user_favorites` 表 + 题目/知识点收藏接口 + 主页卡片）
-3. 错题本（按未通过/到期复习自动汇总）
-4. 学习笔记（`user_notes` 表 + 知识点笔记）
-5. 偏好设置（AI 回答风格、装饰显示开关）
+**后端**
+- 新建 `models/user_favorite.py`（`user_favorites`：user_id/target_type/target_id 唯一）、`models/user_note.py`（`user_notes`：user_id/kp_id 唯一，content ≤5000 字）；迁移脚本 `scripts/migrate_v118_stage3.py` 幂等建表。
+- `services/preferences.py`：`users.preferences_json` 默认值 `daily_target=5`、`weekly_target=5`、`ai_style=detailed`、`show_decorations=True`，`goal_progress` 统计今日完成题目数（去重）与本周学习天数（周一至周日，作答/代码运行日期去重），`style_instruction` 提供三种 AI 风格提示词。
+- `api/v1/student_extras.py`（前缀 `/student`，已在 `main.py` 注册）：
+  - `GET/PUT /preferences` 读取/保存目标与偏好（写 `preferences_update` 审计），返回 `progress`；
+  - `GET/POST /favorites`、`DELETE /favorites/{target_type}/{target_id}` 收藏题目/知识点（幂等、校验目标存在、仅本人可操作）；
+  - `GET /mistake-book` 汇总未通过过的错题（按题目去重，后续答对自动移出）与到期 SM-2 复习节点；
+  - `GET /notes`、`GET/PUT/DELETE /notes/{kp_id}` 笔记增删改查（空内容等同删除，用户隔离）。
+- `student.py`：`/problems` 与 `/knowledge/{kp_id}` 返回 `favorited` 状态；`chat.py`/`state.py`/`tutor.py` 将学生 `ai_style` 注入 Tutor 提示词。
+
+**前端**
+- `api/student.ts` 新增偏好、收藏、错题本、笔记 API 与类型；`utils/decor.ts` 与 `theme.css` 实现装饰开关（`html.hide-decor img[aria-hidden='true']`）；学生端 `Layout.vue` 登录后拉取偏好并恢复装饰状态。
+- `Dashboard.vue` 新增今日/本周目标进度条与“调整目标”入口。
+- `ProblemList.vue` 新增题目收藏按钮；`NodeLearn.vue` 新增知识点收藏按钮与“我的笔记”编辑区（保存/清空）。
+- 新建 `components/account/GoalPanel.vue`、`PreferencePanel.vue`、`FavoritesPanel.vue`、`MistakePanel.vue`、`NotesPanel.vue`；`views/student/Account.vue` 改为标签页（学习档案/学习目标/我的收藏/错题本/学习笔记/偏好设置/账号设置），支持 `?tab=` 定位。
+- 测试：`backend/tests/test_extras.py` 覆盖偏好边界与进度、收藏幂等/越权、错题本汇总、笔记增删改查与用户隔离；前端 `npm run build`；浏览器验收五个功能与装饰开关。
 
 ---
 

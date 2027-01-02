@@ -42,60 +42,91 @@
       </div>
     </section>
 
-    <AccountSettings :security="overview?.security || null" />
+    <el-tabs v-model="activeTab" class="account-tabs">
+      <el-tab-pane label="学习档案" name="profile">
+        <el-card class="mb">
+          <template #header>
+            <div class="card-head">
+              <b>成就徽章</b>
+              <span class="card-sub">已获得 {{ earnedCount }} / {{ badges.length }}</span>
+            </div>
+          </template>
+          <div class="badge-grid">
+            <div v-for="b in badges" :key="b.key" class="badge-item" :class="{ earned: b.earned }">
+              <img :src="badgeIcon(b.icon)" :alt="b.name" class="badge-icon" />
+              <div class="badge-name">{{ b.name }}</div>
+              <div class="badge-desc">{{ b.desc }}</div>
+              <span class="badge-state">{{ b.earned ? '已获得' : '未获得' }}</span>
+            </div>
+          </div>
+        </el-card>
 
-    <el-card class="mb">
-      <template #header>
-        <div class="card-head">
-          <b>成就徽章</b>
-          <span class="card-sub">已获得 {{ earnedCount }} / {{ badges.length }}</span>
-        </div>
-      </template>
-      <div class="badge-grid">
-        <div v-for="b in badges" :key="b.key" class="badge-item" :class="{ earned: b.earned }">
-          <img :src="badgeIcon(b.icon)" :alt="b.name" class="badge-icon" />
-          <div class="badge-name">{{ b.name }}</div>
-          <div class="badge-desc">{{ b.desc }}</div>
-          <span class="badge-state">{{ b.earned ? '已获得' : '未获得' }}</span>
-        </div>
-      </div>
-    </el-card>
+        <el-card class="recent-card">
+          <template #header>
+            <div class="card-head">
+              <b>最近学习足迹</b>
+              <span class="card-sub">最近 {{ recent.length }} 条</span>
+            </div>
+          </template>
+          <el-empty
+            v-if="!loading && !recent.length"
+            :image="succulentImg"
+            :image-size="64"
+            description="还没有学习足迹，去完成一次练习或向 AI 提问吧"
+          />
+          <div v-else class="recent-list">
+            <button
+              v-for="(item, idx) in recent"
+              :key="`${item.type}-${idx}`"
+              type="button"
+              class="recent-item"
+              @click="goRecent(item)"
+            >
+              <span class="recent-type" :class="`type-${item.type}`">{{ typeLabel(item.type) }}</span>
+              <span class="recent-title">{{ item.title }}</span>
+              <span class="recent-time">{{ fmtTime(item.time) }}</span>
+            </button>
+          </div>
+        </el-card>
+      </el-tab-pane>
 
-    <el-card class="recent-card">
-      <template #header>
-        <div class="card-head">
-          <b>最近学习足迹</b>
-          <span class="card-sub">最近 {{ recent.length }} 条</span>
-        </div>
-      </template>
-      <el-empty
-        v-if="!loading && !recent.length"
-        :image="succulentImg"
-        :image-size="64"
-        description="还没有学习足迹，去完成一次练习或向 AI 提问吧"
-      />
-      <div v-else class="recent-list">
-        <button
-          v-for="(item, idx) in recent"
-          :key="`${item.type}-${idx}`"
-          type="button"
-          class="recent-item"
-          @click="goRecent(item)"
-        >
-          <span class="recent-type" :class="`type-${item.type}`">{{ typeLabel(item.type) }}</span>
-          <span class="recent-title">{{ item.title }}</span>
-          <span class="recent-time">{{ fmtTime(item.time) }}</span>
-        </button>
-      </div>
-    </el-card>
+      <el-tab-pane label="学习目标" name="goals">
+        <GoalPanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="我的收藏" name="favorites">
+        <FavoritesPanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="错题本" name="mistakes">
+        <MistakePanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="学习笔记" name="notes">
+        <NotesPanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="偏好设置" name="preferences">
+        <PreferencePanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="账号设置" name="settings">
+        <AccountSettings :security="overview?.security || null" />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AccountSettings from '../../components/AccountSettings.vue'
+import GoalPanel from '../../components/account/GoalPanel.vue'
+import FavoritesPanel from '../../components/account/FavoritesPanel.vue'
+import MistakePanel from '../../components/account/MistakePanel.vue'
+import NotesPanel from '../../components/account/NotesPanel.vue'
+import PreferencePanel from '../../components/account/PreferencePanel.vue'
 import { useUserStore } from '../../store/user'
 import { avatarSrc } from '../../utils/avatar'
 import { getAccountOverview, type AccountOverview } from '../../api/student'
@@ -104,10 +135,13 @@ import cupcakeImg from '../../assets/decor/cupcake.webp'
 import flowerImg from '../../assets/decor/flower.webp'
 import succulentImg from '../../assets/decor/succulent.webp'
 
+const TABS = ['profile', 'goals', 'favorites', 'mistakes', 'notes', 'preferences', 'settings']
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 const loading = ref(true)
 const overview = ref<AccountOverview | null>(null)
+const activeTab = ref(typeof route.query.tab === 'string' && TABS.includes(route.query.tab) ? route.query.tab : 'profile')
 
 const nickname = computed(() => store.user?.nickname || store.user?.email || '同学')
 const bio = computed(() => (store.user?.bio || '').trim())
@@ -176,6 +210,15 @@ onMounted(async () => {
 }
 .mb {
   margin-bottom: 16px;
+}
+.account-tabs :deep(.el-tabs__header) {
+  margin-bottom: 16px;
+}
+.account-tabs :deep(.el-tabs__item) {
+  color: var(--brown, #775c55);
+}
+.account-tabs :deep(.el-tabs__item.is-active) {
+  color: var(--mint-dark, #2f6b5a);
 }
 
 /* 学习名片 */

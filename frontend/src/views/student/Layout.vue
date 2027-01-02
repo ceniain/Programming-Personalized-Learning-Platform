@@ -44,11 +44,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '../../components/NavIcon.vue'
 import { useUserStore } from '../../store/user'
 import { avatarSrc } from '../../utils/avatar'
+import { applyDecorPref } from '../../utils/decor'
+import { getPreferences } from '../../api/student'
 
 const route = useRoute()
 const router = useRouter()
@@ -82,6 +84,16 @@ const initial = computed(() => (nickname.value || '同').slice(0, 1).toUpperCase
 
 async function onLogout() {
   await store.logout()
+  applyDecorPref(true)
   router.push('/login')
 }
+
+onMounted(async () => {
+  try {
+    const prefs = await getPreferences()
+    applyDecorPref(prefs.show_decorations)
+  } catch {
+    // 偏好加载失败不影响页面使用，保持默认显示装饰
+  }
+})
 </script>

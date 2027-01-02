@@ -17,6 +17,26 @@
       </div>
     </section>
 
+    <div v-if="prefs" class="goal-strip mb">
+      <div class="goal-item">
+        <div class="goal-line">
+          <span>今日目标</span>
+          <b>{{ prefs.progress.daily_done }} / {{ prefs.progress.daily_target }} 题</b>
+        </div>
+        <el-progress :percentage="goalPct(prefs.progress.daily_done, prefs.progress.daily_target)" :show-text="false" :stroke-width="8" />
+      </div>
+      <div class="goal-item">
+        <div class="goal-line">
+          <span>本周目标</span>
+          <b>{{ prefs.progress.weekly_done }} / {{ prefs.progress.weekly_target }} 天</b>
+        </div>
+        <el-progress :percentage="goalPct(prefs.progress.weekly_done, prefs.progress.weekly_target)" :show-text="false" :stroke-width="8" />
+      </div>
+      <el-button link type="primary" size="small" @click="$router.push({ path: '/student/account', query: { tab: 'goals' } })">
+        调整目标 →
+      </el-button>
+    </div>
+
     <el-alert
       v-if="enrolled.length === 0"
       type="info"
@@ -82,7 +102,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../../store/user'
-import { listCourses, getProfile, type Course, type ProfileData, type ReviewItem } from '../../api/student'
+import { listCourses, getProfile, getPreferences, type Course, type PreferencesData, type ProfileData, type ReviewItem } from '../../api/student'
 import cupcakeImg from '../../assets/decor/cupcake.webp'
 import sparkleImg from '../../assets/decor/sparkle.webp'
 import succulentImg from '../../assets/decor/succulent.webp'
@@ -92,8 +112,14 @@ const store = useUserStore()
 const enrolled = ref<Course[]>([])
 const reviewToday = ref<ProfileData['review_today']>([])
 const streakDays = ref(0)
+const prefs = ref<PreferencesData | null>(null)
 
 const nickname = computed(() => store.user?.nickname || store.user?.email || '同学')
+
+function goalPct(done: number, target: number) {
+  if (!target) return 0
+  return Math.min(100, Math.round((done / target) * 100))
+}
 
 function goLearn(n: ReviewItem) {
   router.push({ path: `/student/learn/${n.node_id}`, query: { kp_id: String(n.kp_id), name: n.kp_name } })
@@ -113,6 +139,11 @@ onMounted(async () => {
     streakDays.value = profile.streak_days || 0
   } catch (e: any) {
     // 忽略加载失败
+  }
+  try {
+    prefs.value = await getPreferences()
+  } catch {
+    prefs.value = null
   }
 })
 </script>
@@ -201,6 +232,37 @@ onMounted(async () => {
 
 .mb {
   margin-bottom: 16px;
+}
+.goal-strip {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 12px 18px;
+  background: var(--surface, #fffdf8);
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: 6px;
+}
+.goal-item {
+  flex: 1;
+  min-width: 0;
+}
+.goal-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--brown, #775c55);
+}
+.goal-line b {
+  color: var(--mint-dark, #2f6b5a);
+}
+@media (max-width: 720px) {
+  .goal-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
 }
 .welcome-alert {
   border-radius: 6px;

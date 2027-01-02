@@ -195,6 +195,17 @@ def get_knowledge(kp_id: int, user: User = Depends(get_current_user), db: Sessio
     if kp is None:
         raise HTTPException(404, "知识点不存在")
     mastery = get_mastery(db, user.id)
+    from app.models.user_favorite import UserFavorite
+
+    fav = (
+        db.query(UserFavorite.id)
+        .filter(
+            UserFavorite.user_id == user.id,
+            UserFavorite.target_type == "knowledge",
+            UserFavorite.target_id == kp.id,
+        )
+        .first()
+    )
     return {
         "id": kp.id,
         "course_id": kp.course_id,
@@ -202,6 +213,7 @@ def get_knowledge(kp_id: int, user: User = Depends(get_current_user), db: Sessio
         "summary": kp.summary,
         "difficulty": kp.difficulty,
         "mastery": mastery.get(str(kp.id), 0),
+        "favorited": fav is not None,
     }
 
 
@@ -239,6 +251,14 @@ def list_problems(
         .distinct()
         .all()
     }
+    from app.models.user_favorite import UserFavorite
+
+    my_favs = {
+        r[0]
+        for r in db.query(UserFavorite.target_id)
+        .filter(UserFavorite.user_id == user.id, UserFavorite.target_type == "question")
+        .all()
+    }
 
     return [
         {
@@ -252,6 +272,7 @@ def list_problems(
             "has_test_cases": bool(q.test_cases_json and json.loads(q.test_cases_json)),
             "pass_rate": round(pass_rates[q.id] * 100, 1) if pass_rates.get(q.id) is not None else None,
             "passed_by_me": q.id in my_passed,
+            "favorited": q.id in my_favs,
         }
         for q in questions
     ]

@@ -49,9 +49,13 @@ def ask(body: AskRequest, request: Request, user: User = Depends(get_current_use
         raise HTTPException(400, "问题不能为空")
 
     def event_stream():
+        from app.services.preferences import load_preferences
+
         db = SessionLocal()
         try:
             mastery = get_mastery(db, user.id)
+            db_user = db.get(User, user.id)
+            prefs = load_preferences(db_user or user)
         finally:
             db.close()
 
@@ -64,6 +68,7 @@ def ask(body: AskRequest, request: Request, user: User = Depends(get_current_use
                 "mastery": mastery,
                 "history": (body.history or [])[-4:],
                 "regenerate_count": 0,
+                "ai_style": prefs["ai_style"],
             }
         )
         final = state.get("final_answer", "")

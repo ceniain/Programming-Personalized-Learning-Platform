@@ -41,8 +41,17 @@
             <el-tag v-else size="small" type="info" effect="plain">暂无</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120">
+        <el-table-column label="操作" width="190">
           <template #default="{ row }">
+            <el-button
+              size="small"
+              text
+              type="primary"
+              :loading="favBusyId === row.id"
+              @click="toggleFav(row)"
+            >
+              {{ row.favorited ? '取消收藏' : '收藏' }}
+            </el-button>
             <router-link :to="`/student/code?question_id=${row.id}`">
               <el-button size="small" type="primary">去刷题</el-button>
             </router-link>
@@ -61,7 +70,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { listProblems, listCourses, type ProblemItem, type Course } from '../../api/student'
+import { ElMessage } from 'element-plus'
+import { listProblems, listCourses, addFavorite, removeFavorite, type ProblemItem, type Course } from '../../api/student'
 import starImg from '../../assets/decor/star.webp'
 import succulentImg from '../../assets/decor/succulent.webp'
 
@@ -69,6 +79,27 @@ const problems = ref<ProblemItem[]>([])
 const courses = ref<Course[]>([])
 const courseFilter = ref<number | undefined>(undefined)
 const loading = ref(false)
+const favBusyId = ref<number | null>(null)
+
+async function toggleFav(row: ProblemItem) {
+  if (favBusyId.value === row.id) return
+  favBusyId.value = row.id
+  try {
+    if (row.favorited) {
+      await removeFavorite('question', row.id)
+      row.favorited = false
+      ElMessage.success('已取消收藏')
+    } else {
+      await addFavorite('question', row.id)
+      row.favorited = true
+      ElMessage.success('已收藏题目')
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message || '收藏操作失败')
+  } finally {
+    favBusyId.value = null
+  }
+}
 
 function diffType(label: string) {
   if (label === '简单') return 'success'

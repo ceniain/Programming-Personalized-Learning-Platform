@@ -18,6 +18,7 @@ export interface Question {
   language: string | null
   starter_code: string | null
   difficulty: number
+  favorited?: boolean
 }
 
 export interface PathNode {
@@ -40,6 +41,7 @@ export interface KnowledgeInfo {
   summary: string | null
   difficulty: number
   mastery: number
+  favorited?: boolean
 }
 
 export interface ReviewItem {
@@ -70,6 +72,7 @@ export interface ProblemItem {
   has_test_cases: boolean
   pass_rate: number | null
   passed_by_me: boolean
+  favorited?: boolean
 }
 
 export interface ProfileData {
@@ -209,6 +212,106 @@ export interface AccountOverview {
 export async function getAccountOverview(): Promise<AccountOverview> {
   const { data } = await http.get('/student/account/overview')
   return data
+}
+
+export interface PreferencesData {
+  daily_target: number
+  weekly_target: number
+  ai_style: 'concise' | 'detailed' | 'encouraging'
+  show_decorations: boolean
+  progress: { daily_done: number; daily_target: number; weekly_done: number; weekly_target: number }
+}
+
+export async function getPreferences(): Promise<PreferencesData> {
+  const { data } = await http.get('/student/preferences')
+  return data
+}
+
+export async function updatePreferences(payload: Partial<Omit<PreferencesData, 'progress'>>): Promise<PreferencesData> {
+  const { data } = await http.put('/student/preferences', payload)
+  return data
+}
+
+export interface FavoriteItem {
+  id: number
+  target_type: 'question' | 'knowledge'
+  target_id: number
+  title: string
+  subtitle: string
+  link: string
+  created_at: string | null
+}
+
+export async function listFavorites(): Promise<FavoriteItem[]> {
+  const { data } = await http.get('/student/favorites')
+  return data
+}
+
+export async function addFavorite(target_type: 'question' | 'knowledge', target_id: number) {
+  const { data } = await http.post('/student/favorites', { target_type, target_id })
+  return data as { id: number; target_type: string; target_id: number; favorited: boolean }
+}
+
+export async function removeFavorite(target_type: 'question' | 'knowledge', target_id: number) {
+  await http.delete(`/student/favorites/${target_type}/${target_id}`)
+}
+
+export interface MistakeBook {
+  wrong_questions: {
+    question_id: number
+    title: string
+    question_type: string
+    course_name: string
+    kp_name: string | null
+    wrong_count: number
+    last_wrong_at: string | null
+    link: string
+  }[]
+  due_reviews: {
+    node_id: number
+    kp_id: number
+    kp_name: string
+    course_name: string
+    next_review_at: string
+    interval_days: number
+    ease_factor: number
+    link: string
+  }[]
+  wrong_count: number
+  due_count: number
+}
+
+export async function getMistakeBook(): Promise<MistakeBook> {
+  const { data } = await http.get('/student/mistake-book')
+  return data
+}
+
+export interface NoteItem {
+  kp_id: number
+  kp_name: string
+  course_id?: number
+  course_name?: string
+  content: string
+  updated_at: string | null
+}
+
+export async function listNotes(): Promise<NoteItem[]> {
+  const { data } = await http.get('/student/notes')
+  return data
+}
+
+export async function getNote(kpId: number): Promise<NoteItem> {
+  const { data } = await http.get(`/student/notes/${kpId}`)
+  return data
+}
+
+export async function saveNote(kpId: number, content: string): Promise<NoteItem> {
+  const { data } = await http.put(`/student/notes/${kpId}`, { content })
+  return data
+}
+
+export async function deleteNote(kpId: number): Promise<void> {
+  await http.delete(`/student/notes/${kpId}`)
 }
 
 export interface CodeCheck {

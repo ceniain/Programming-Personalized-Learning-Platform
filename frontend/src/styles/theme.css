@@ -164,6 +164,11 @@ body {
   border-color: var(--border-light);
 }
 
+/* 偏好设置：关闭装饰后隐藏全站 aria-hidden 的装饰插画 */
+html.hide-decor img[aria-hidden='true'] {
+  display: none !important;
+}
+
 ::selection {
   background: var(--mint);
   color: var(--ink);

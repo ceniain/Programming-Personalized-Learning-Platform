@@ -16,6 +16,9 @@
               掌握度 {{ kp.mastery }}
             </el-tag>
             <img v-if="kp.mastery >= 90" class="mastery-flower" :src="flowerImg" alt="" aria-hidden="true" />
+            <el-button size="small" :loading="favBusy" @click="toggleFav">
+              {{ favorited ? '已收藏知识点' : '收藏知识点' }}
+            </el-button>
           </div>
         </div>
       </template>
@@ -28,6 +31,24 @@
       >
         去 AI 答疑深入提问 →
       </el-button>
+      <div class="note-block">
+        <div class="note-head">
+          <b>我的笔记</b>
+          <span v-if="noteUpdatedAt" class="note-time">更新于 {{ fmtNoteTime(noteUpdatedAt) }}</span>
+        </div>
+        <el-input
+          v-model="note"
+          type="textarea"
+          :rows="3"
+          maxlength="5000"
+          show-word-limit
+          placeholder="记录这个知识点的理解、易错点或代码示例（最多 5000 字）"
+        />
+        <div class="note-actions">
+          <el-button type="primary" size="small" :loading="noteBusy" @click="onSaveNote">保存笔记</el-button>
+          <el-button size="small" :disabled="!note || noteBusy" @click="onClearNote">清空笔记</el-button>
+        </div>
+      </div>
     </el-card>
 
     <h3 class="section-title">课后练习（{{ questions.length }} 题）</h3>
@@ -95,9 +116,19 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { getExercises, getKnowledge, submitAnswer, type KnowledgeInfo, type Question } from '../../api/student'
+import {
+  getExercises,
+  getKnowledge,
+  getNote,
+  saveNote,
+  submitAnswer,
+  addFavorite,
+  removeFavorite,
+  type KnowledgeInfo,
+  type Question,
+} from '../../api/student'
 import flowerImg from '../../assets/decor/flower.webp'
 import succulentImg from '../../assets/decor/succulent.webp'
 
@@ -112,6 +143,11 @@ const codes = ref<Record<number, string>>({})
 const results = ref<Record<number, any>>({})
 const submitting = ref<Record<number, boolean>>({})
 const loading = ref(true)
+const favorited = ref(false)
+const favBusy = ref(false)
+const note = ref('')
+const noteUpdatedAt = ref<string | null>(null)
+const noteBusy = ref(false)
 
 function letter(i: number) {
   return String.fromCharCode(65 + i)
@@ -149,9 +185,18 @@ function resultTitle(r: any) {
 
 onMounted(async () => {
   try {
-    const [knowledge, exercises] = await Promise.all([getKnowledge(kpId), getExercises(kpId)])
+    const [knowledge, exercises, noteRes] = await Promise.all([
+      getKnowledge(kpId),
+      getExercises(kpId),
+      getNote(kpId).catch(() => null),
+    ])
     kp.value = knowledge
     questions.value = exercises
+    favorited.value = !!knowledge.favorited
+    if (noteRes) {
+      note.value = noteRes.content
+      noteUpdatedAt.value = noteRes.updated_at
+    }
     for (const q of exercises) {
       if (q.type === 'code' && q.starter_code) codes.value[q.id] = q.starter_code
     }
@@ -161,6 +206,69 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+function fmtNoteTime(v: string | null) {
+  return v ? v.replace('T', ' ').slice(0, 16) : ''
+}
+
+async function toggleFav() {
+  if (favBusy.value) return
+  favBusy.value = true
+  try {
+    if (favorited.value) {
+      await removeFavorite('knowledge', kpId)
+      favorited.value = false
+      ElMessage.success('已取消收藏知识点')
+    } else {
+      await addFavorite('knowledge', kpId)
+      favorited.value = true
+      ElMessage.success('已收藏知识点')
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message || '收藏操作失败')
+  } finally {
+    favBusy.value = false
+  }
+}
+
+async function onSaveNote() {
+  if (noteBusy.value) return
+  noteBusy.value = true
+  try {
+    const res = await saveNote(kpId, note.value)
+    note.value = res.content
+    noteUpdatedAt.value = res.updated_at
+    ElMessage.success(res.content ? '笔记已保存' : '笔记已清空')
+  } catch (e: any) {
+    ElMessage.error(e.message || '笔记保存失败')
+  } finally {
+    noteBusy.value = false
+  }
+}
+
+async function onClearNote() {
+  try {
+    await ElMessageBox.confirm('确定清空这个知识点的笔记吗？', '清空笔记', {
+      type: 'warning',
+      confirmButtonText: '确认清空',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  if (noteBusy.value) return
+  noteBusy.value = true
+  try {
+    const res = await saveNote(kpId, '')
+    note.value = res.content
+    noteUpdatedAt.value = res.updated_at
+    ElMessage.success('笔记已清空')
+  } catch (e: any) {
+    ElMessage.error(e.message || '笔记清空失败')
+  } finally {
+    noteBusy.value = false
+  }
+}
 
 async function submit(q: Question) {
   submitting.value[q.id] = true
@@ -305,5 +413,27 @@ async function submit(q: Question) {
   margin-top: 6px;
   font-size: 13px;
   white-space: pre-wrap;
+}
+.note-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light, #efe8de);
+}
+.note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--ink, #4a3b36);
+}
+.note-time {
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+}
+.note-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 </style>

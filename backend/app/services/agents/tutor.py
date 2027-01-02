@@ -4,6 +4,7 @@ from app.services import llm
 from app.services.agents.context import build_context, build_profile_hint
 from app.services.agents.prompts import TUTOR_SYSTEM
 from app.services.agents.state import AgentState
+from app.services.preferences import style_instruction
 from app.services.rag.retrieve import retrieve_chunks
 
 WEAK_TOP_N = 3
@@ -69,7 +70,7 @@ def tutor(state: AgentState) -> dict:
     profile_hint = sections["profile"]
     extra = ("\n\n" + sections["guard"]) if sections["guard"] else ""
     messages = [
-        {"role": "system", "content": TUTOR_SYSTEM},
+        {"role": "system", "content": f"{TUTOR_SYSTEM}\n{style_instruction(state.get('ai_style'))}"},
         {"role": "user", "content": f"课程知识片段：\n{kb_text}{hist_block}\n\n学生问题：{question}{profile_hint}{extra}"},
     ]
     try:
