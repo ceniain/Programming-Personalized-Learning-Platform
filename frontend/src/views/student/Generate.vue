@@ -644,6 +644,18 @@ async function applyRoutePrefill() {
     await loadBaseQuestion(form.base_question_id)
   }
 
+  // 薄弱点模式优先使用推荐列表自动带入方向与知识点，避免默认方向覆盖推荐
+  if (form.mode === 'weak' && !form.kp_id) {
+    const pool = form.course_id
+      ? weakKps.value.filter((w) => w.course_id === form.course_id)
+      : weakKps.value
+    const pick = pool[0] || (form.course_id ? null : weakKps.value[0])
+    if (pick) {
+      form.course_id = pick.course_id
+      form.kp_id = pick.kp_id
+    }
+  }
+
   if (!form.course_id && courses.value.length) {
     form.course_id = courses.value[0].id
   }
@@ -652,16 +664,6 @@ async function applyRoutePrefill() {
     if (form.kp_id && !course.kps.some((k) => k.id === form.kp_id)) form.kp_id = null
     if (!course.question_types.includes(form.question_type)) {
       form.question_type = (course.question_types[0] as QType) || 'quiz'
-    }
-  }
-
-  if (form.mode === 'weak' && !form.kp_id) {
-    const pool = form.course_id
-      ? weakKps.value.filter((w) => w.course_id === form.course_id)
-      : weakKps.value
-    if (pool.length) {
-      form.course_id = pool[0].course_id
-      form.kp_id = pool[0].kp_id
     }
   }
 }
