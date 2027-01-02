@@ -65,6 +65,7 @@ const menus = [
   { path: '/student/chat', label: 'AI 答疑', icon: 'chat' },
   { path: '/student/code', label: '在线 IDE', icon: 'code' },
   { path: '/student/problems', label: '编程题单', icon: 'problems' },
+  { path: '/student/generate', label: '智能出题', icon: 'spark' },
   { path: '/student/profile', label: '学情画像', icon: 'profile' },
 ]
 

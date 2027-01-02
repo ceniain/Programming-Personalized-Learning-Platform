@@ -1,6 +1,16 @@
 <template>
   <div class="account-page">
-    <h2 class="page-title page-heading">个人主页</h2>
+    <div class="account-head">
+      <h2 class="page-title page-heading">个人主页</h2>
+      <div class="account-quick">
+        <el-button size="small" type="primary" plain @click="$router.push({ path: '/student/generate', query: { mode: 'weak' } })">
+          薄弱点智能出题
+        </el-button>
+        <el-button size="small" @click="$router.push({ path: '/student/generate', query: { mode: 'request' } })">
+          去智能出题
+        </el-button>
+      </div>
+    </div>
 
     <section v-loading="loading" class="profile-card mb">
       <div class="profile-main">
@@ -213,8 +223,21 @@ onMounted(async () => {
   flex-direction: column;
   max-width: 860px;
 }
+.account-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.account-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .page-heading {
-  margin: 0 0 16px;
+  margin: 0;
 }
 .mb {
   margin-bottom: 16px;

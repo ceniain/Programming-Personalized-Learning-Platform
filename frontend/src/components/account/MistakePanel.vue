@@ -4,7 +4,12 @@
       <template #header>
         <div class="panel-head">
           <b>待攻克错题</b>
-          <span class="panel-sub">共 {{ data?.wrong_count ?? 0 }} 题（答对后自动移出）</span>
+          <div class="panel-right">
+            <span class="panel-sub">共 {{ data?.wrong_count ?? 0 }} 题（答对后自动移出）</span>
+            <el-button size="small" type="primary" plain @click="$router.push({ path: '/student/generate', query: { mode: 'weak' } })">
+              针对薄弱点出题
+            </el-button>
+          </div>
         </div>
       </template>
       <el-empty v-if="!loading && !data?.wrong_questions.length" :image="succulentImg" :image-size="64" description="暂无未通过的错题，继续保持" />
@@ -28,7 +33,12 @@
       <template #header>
         <div class="panel-head">
           <b>到期复习</b>
-          <span class="panel-sub">共 {{ data?.due_count ?? 0 }} 项（SM-2 间隔重复安排）</span>
+          <div class="panel-right">
+            <span class="panel-sub">共 {{ data?.due_count ?? 0 }} 项（SM-2 间隔重复安排）</span>
+            <el-button size="small" type="primary" plain @click="$router.push({ path: '/student/generate', query: { mode: 'weak' } })">
+              薄弱点出题
+            </el-button>
+          </div>
         </div>
       </template>
       <el-empty v-if="!loading && !data?.due_reviews.length" :image="succulentImg" :image-size="64" description="今日暂无到期复习" />
@@ -77,6 +87,13 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.panel-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .panel-sub {
   font-size: 12px;

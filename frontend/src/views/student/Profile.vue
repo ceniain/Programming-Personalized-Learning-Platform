@@ -1,6 +1,11 @@
 <template>
   <div>
-    <h2 class="page-title">学情画像</h2>
+    <div class="page-head-row">
+      <h2 class="page-title">学情画像</h2>
+      <el-button type="primary" plain @click="$router.push({ path: '/student/generate', query: { mode: 'weak' } })">
+        针对薄弱点智能出题
+      </el-button>
+    </div>
 
     <el-row :gutter="16">
       <el-col :span="16">
@@ -169,6 +174,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.page-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .page-title {
   margin-top: 0;
 }

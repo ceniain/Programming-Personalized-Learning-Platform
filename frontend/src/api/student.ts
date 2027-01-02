@@ -516,3 +516,189 @@ export async function listMyMessages() {
   const { data } = await http.get('/student/messages')
   return data as StudentMessage[]
 }
+
+// ---------- 智能出题与过程可视化 ----------
+
+export interface GenerateKpBrief {
+  id: number
+  name: string
+  difficulty: number
+  summary: string
+}
+
+export interface GenerateCourseOption {
+  id: number
+  name: string
+  code: string
+  language: string | null
+  question_types: string[]
+  kps: GenerateKpBrief[]
+}
+
+export interface WeakKpRecommendation {
+  kp_id: number
+  kp_name: string
+  course_id: number
+  course_name: string
+  mastery: number
+  reason: string
+}
+
+export interface GenerateContext {
+  courses: GenerateCourseOption[]
+  weak_kps: WeakKpRecommendation[]
+  question_type_labels: Record<string, string>
+}
+
+export interface GenerateRequestPayload {
+  mode: 'request' | 'example' | 'weak'
+  course_id: number
+  kp_id?: number | null
+  question_type: 'quiz' | 'code'
+  difficulty?: number | null
+  count?: number
+  user_request?: string | null
+  base_question_id?: number | null
+  variant_axes?: string[]
+  weak_kp_ids?: number[]
+}
+
+export interface GenerateNodeEvent {
+  type?: string
+  trace_id?: number | null
+  node: string
+  label: string
+  status: string
+  attempt?: number
+  duration_ms?: number
+  summary?: string
+  detail?: Record<string, any>
+}
+
+export interface GenerateCandidate {
+  candidate_id: number
+  status: string
+  question_type: string
+  difficulty: number
+  language: string | null
+  kp_id: number | null
+  title: string
+  question_id: number | null
+  version?: number
+  root_id?: number | null
+  review?: Record<string, any> | null
+  updated_at?: string | null
+  published_at?: string | null
+}
+
+export interface GenerateResultEvent {
+  type: 'result'
+  trace_id: number | null
+  status: string
+  candidates: GenerateCandidate[]
+  rejected: { title: string; reasons: string[] }[]
+  trace: GenerateNodeEvent[]
+  duration_ms: number
+  lifecycle?: Record<string, any>
+  message?: string
+}
+
+export interface GenerateTraceSummary {
+  id: number
+  mode: string
+  course_id: number | null
+  kp_id: number | null
+  status: string
+  duration_ms: number | null
+  created_at: string | null
+  candidates_count: number
+  status_counts: Record<string, number>
+}
+
+export interface GenerateTraceDetail {
+  id: number
+  mode: string
+  course_id: number | null
+  kp_id: number | null
+  status: string
+  duration_ms: number | null
+  created_at: string | null
+  request: Record<string, any>
+  trace: GenerateNodeEvent[]
+  candidates: GenerateCandidate[]
+  question_ids: number[]
+}
+
+export interface GenerateStreamHandlers {
+  onTraceStart?: (data: { trace_id: number; mode: string; started_at: string }) => void
+  onNode?: (event: GenerateNodeEvent) => void
+  onResult?: (result: GenerateResultEvent) => void
+  onError?: (err: { trace_id: number | null; message: string }) => void
+}
+
+export async function getGenerateContext(): Promise<GenerateContext> {
+  const { data } = await http.get('/student/questions/generate/context')
+  return data
+}
+
+export async function generateQuestionsStream(
+  payload: GenerateRequestPayload,
+  handlers: GenerateStreamHandlers,
+): Promise<void> {
+  const res = await fetch('/api/v1/student/questions/generate', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCookie('csrf_token') },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok || !res.body) {
+    let message = '出题请求失败'
+    try {
+      const text = await res.text()
+      const parsed = JSON.parse(text)
+      if (parsed?.detail) {
+        message = typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail)
+      } else if (text) {
+        message = text.slice(0, 200)
+      }
+    } catch {
+      // 保留默认提示
+    }
+    throw new Error(message)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parts = buffer.split('\n\n')
+    buffer = parts.pop() || ''
+    for (const part of parts) {
+      const line = part.trim()
+      if (!line.startsWith('data:')) continue
+      const raw = line.slice(5).trim()
+      if (raw === '[DONE]') return
+      try {
+        const obj = JSON.parse(raw)
+        if (obj.type === 'trace_start') handlers.onTraceStart?.(obj)
+        else if (obj.type === 'node') handlers.onNode?.(obj)
+        else if (obj.type === 'result') handlers.onResult?.(obj)
+        else if (obj.type === 'error') handlers.onError?.({ trace_id: obj.trace_id ?? null, message: obj.message || '出题服务暂时不可用' })
+      } catch {
+        // 忽略无法解析的分片
+      }
+    }
+  }
+}
+
+export async function listGenerateTraces(): Promise<GenerateTraceSummary[]> {
+  const { data } = await http.get('/student/questions/generate/traces', { params: { limit: 10 } })
+  return data
+}
+
+export async function getGenerateTrace(id: number): Promise<GenerateTraceDetail> {
+  const { data } = await http.get(`/student/questions/generate/traces/${id}`)
+  return data
+}

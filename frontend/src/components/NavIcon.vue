@@ -71,6 +71,10 @@
       <rect x="4" y="5" width="16" height="14" rx="2" />
       <path d="M4 9h16M9 9v10" />
     </template>
+    <template v-else-if="name === 'spark'">
+      <path d="M11 3l1.9 5.4L18.5 10l-5.6 1.6L11 17l-1.9-5.4L3.5 10l5.6-1.6z" />
+      <path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+    </template>
     <template v-else>
       <path d="M4 4h16v16H4z" />
       <path d="M9 4v16" />

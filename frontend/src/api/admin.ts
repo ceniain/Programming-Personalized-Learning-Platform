@@ -162,6 +162,10 @@ export interface AdminQuestion {
   reference_solutions: ReferenceSolution[] | null
   concept_rubric: string | null
   explanation: string | null
+  source?: string | null
+  generation_id?: number | null
+  candidate_id?: number | null
+  version?: number | null
 }
 
 export interface QuestionPayload {
@@ -309,4 +313,72 @@ export async function listMessages(status?: string): Promise<AdminMessage[]> {
 export async function replyMessage(id: number, reply: string) {
   const { data } = await http.post(`/admin/messages/${id}/reply`, { reply })
   return data
+}
+
+// ==================== 出题审核与版本发布 ====================
+
+export interface AdminCandidate {
+  id: number
+  generation_id: number
+  user_id: number
+  course_id: number
+  course_name?: string
+  kp_id: number | null
+  kp_name?: string
+  question_type: string
+  language: string | null
+  difficulty: number | null
+  status: string
+  version: number
+  root_id: number | null
+  parent_candidate_id: number | null
+  question_id: number | null
+  title: string
+  validation: Record<string, any> | null
+  review: Record<string, any> | null
+  created_at: string | null
+  updated_at: string | null
+  published_at: string | null
+}
+
+export interface AdminCandidateDetail extends AdminCandidate {
+  payload: Record<string, any>
+  version_chain: {
+    id: number
+    version: number
+    status: string
+    question_id: number | null
+    created_at: string | null
+    published_at: string | null
+    review: Record<string, any> | null
+    is_current: boolean
+  }[]
+  generation?: { id: number; status: string; created_at: string | null; duration_ms: number | null } | null
+  generation_trace?: Record<string, any>[]
+  rag?: { query: string; citations: Record<string, any>[]; max_similarity: number }
+}
+
+export async function listQuestionCandidates(params: { status?: string; course_id?: number; limit?: number } = {}) {
+  const { data } = await http.get('/admin/question-candidates', { params })
+  return data as AdminCandidate[]
+}
+
+export async function getQuestionCandidate(id: number) {
+  const { data } = await http.get(`/admin/question-candidates/${id}`)
+  return data as AdminCandidateDetail
+}
+
+export async function approveQuestionCandidate(id: number, comment = '') {
+  const { data } = await http.post(`/admin/question-candidates/${id}/approve`, { comment })
+  return data as AdminCandidate
+}
+
+export async function rejectQuestionCandidate(id: number, reason: string) {
+  const { data } = await http.post(`/admin/question-candidates/${id}/reject`, { reason })
+  return data as AdminCandidate
+}
+
+export async function publishQuestionCandidate(id: number) {
+  const { data } = await http.post(`/admin/question-candidates/${id}/publish`)
+  return data as { question_id: number; version: number; source: string; candidate: AdminCandidate }
 }

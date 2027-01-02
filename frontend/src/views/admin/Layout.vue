@@ -64,6 +64,7 @@ const menus = [
   { path: '/admin/kb', label: '知识库管理', icon: 'kb' },
   { path: '/admin/graph', label: '知识图谱', icon: 'graph' },
   { path: '/admin/questions', label: '题库管理', icon: 'questions' },
+  { path: '/admin/question-review', label: '出题审核', icon: 'review' },
   { path: '/admin/messages', label: '学生留言', icon: 'messages' },
   { path: '/admin/template', label: '路径模板', icon: 'template' },
 ]

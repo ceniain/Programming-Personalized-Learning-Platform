@@ -16,6 +16,14 @@
               掌握度 {{ kp.mastery }}
             </el-tag>
             <img v-if="kp.mastery >= 90" class="mastery-flower" :src="flowerImg" alt="" aria-hidden="true" />
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click="$router.push({ path: '/student/generate', query: { mode: 'request', course_id: String(kp.course_id), kp_id: String(kpId) } })"
+            >
+              AI 出题
+            </el-button>
             <el-button size="small" :loading="favBusy" @click="toggleFav">
               {{ favorited ? '已收藏知识点' : '收藏知识点' }}
             </el-button>
@@ -81,6 +89,14 @@
 
       <div class="q-actions">
         <el-button type="primary" size="small" :loading="submitting[q.id]" @click="submit(q)">提交</el-button>
+        <el-button
+          v-if="kp"
+          size="small"
+          class="example-btn"
+          @click="$router.push({ path: '/student/generate', query: { mode: 'example', base_question_id: String(q.id), course_id: String(kp.course_id) } })"
+        >
+          举一反三
+        </el-button>
       </div>
 
       <el-alert v-if="results[q.id]" :type="resultType(results[q.id])" :closable="false" class="result">
@@ -379,6 +395,9 @@ async function submit(q: Question) {
 }
 .q-actions {
   margin-top: 12px;
+}
+.example-btn {
+  margin-left: 8px;
 }
 .result {
   margin-top: 12px;

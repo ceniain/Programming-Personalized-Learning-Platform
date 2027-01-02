@@ -680,5 +680,10 @@ npm run build
   - 生成与校验：`prompts.py / generator.py` 结构化生成；`retriever.py` RAG 引用；`dedupe.py` 向量查重与数字变式识别；`question_guardian.py` 出题专用 Guardian；`validator.py` 结构/知识点/查重/变式/RAG/Guardian 门禁；`code_verifier.py` Python/C/C++ 沙箱参考解验证（≥3 用例且含边界用例）；`pipeline.py` 失败候选最多修复 1 次，最终保存 `validated/rejected` 快照。
   - 人工审核与发布：`review.py` 与 `admin_question_review.py` 实现待审核队列、详情（内容/校验报告/RAG/版本链）、approve/reject/publish；仅 `approved → published` 写入 `questions` 并标记 `source=ai/generation_id/candidate_id/version`；`create_next_version` 支持不可变版本链，新版本发布更新原题目的 `version/candidate_id`，旧版本快照保留。
   - 验证：`pytest tests/test_question_gen.py tests/test_question_review.py -q` 20 passed；关联模块回归（extras/sandbox/admin）通过。
-- [ ] 阶段三：前端可视化、审核页与入口
+- [x] 阶段三：前端可视化、审核页与入口 — 已完成（2027-01-02）
+  - 学生端：`components/GenerateTrace.vue` 步骤时间线（状态/重试次数/耗时/可展开明细：RAG 引用、校验 checks、沙箱用例通过数、修复反馈）；`views/student/Generate.vue` 三模式表单、SSE 实时轨迹、结果四态卡片与自动拒绝原因、最近出题记录回看（显示人工审核拒绝原因）、仅已发布题目提供「去作答」；注册 `/student/generate` 与学生侧栏入口。
+  - 管理员端：`views/admin/QuestionReview.vue` 状态与方向筛选（默认待人工审核）、详情弹窗（题目内容/自动校验报告/RAG 引用/智能体生成过程/版本链/审核记录）、审核通过（选填意见）/拒绝（必填原因）/发布；`admin/Questions.vue` 展示「AI 生成」来源与版本号；注册 `/admin/question-review` 与管理侧栏入口。
+  - 各页面入口：题单/知识点练习题「举一反三」、知识点卡片「AI 出题」、错题本/学情画像/个人主页「薄弱点出题」；薄弱入口统一进入弱模式并使用 context 推荐，无需改动错题接口。
+  - 后端补充：`admin_question_review.py` 详情返回 `generation/generation_trace/rag`；`question_gen.py` 学生历史候选返回 `review`（拒绝原因）；`test_question_review.py` 增加学生端拒绝原因下发断言。
+  - 验证：`npm run build` 通过；`pytest tests/test_question_review.py tests/test_question_gen.py -q` 20 passed；浏览器验收 7 项通过：概念题实时过程+待审核（#108/#148→正式题 #577，学生刷新历史显示已发布并可跳转知识点页作答）；Python 编程题沙箱通过+发布（#110/#150→正式题 #578，沙箱参考解 4/4、IDE 正式判分 4/4）；审核拒绝原因管理员与学生端均可见（#149）；失败记录 #109 无候选题、不进入审核；例题入口预填母题 #218；题库展示 AI 生成 v2 且版本链 v1/v2 与旧版本均可查。
 - [ ] 阶段四：回归验收与文档收尾

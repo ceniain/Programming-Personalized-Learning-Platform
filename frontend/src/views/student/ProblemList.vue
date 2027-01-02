@@ -41,7 +41,7 @@
             <el-tag v-else size="small" type="info" effect="plain">暂无</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190">
+        <el-table-column label="操作" width="280">
           <template #default="{ row }">
             <el-button
               size="small"
@@ -51,6 +51,14 @@
               @click="toggleFav(row)"
             >
               {{ row.favorited ? '取消收藏' : '收藏' }}
+            </el-button>
+            <el-button
+              size="small"
+              text
+              type="primary"
+              @click="goExample(row)"
+            >
+              举一反三
             </el-button>
             <router-link :to="`/student/code?question_id=${row.id}`">
               <el-button size="small" type="primary">去刷题</el-button>
@@ -70,11 +78,13 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listProblems, listCourses, addFavorite, removeFavorite, type ProblemItem, type Course } from '../../api/student'
 import starImg from '../../assets/decor/star.webp'
 import succulentImg from '../../assets/decor/succulent.webp'
 
+const router = useRouter()
 const problems = ref<ProblemItem[]>([])
 const courses = ref<Course[]>([])
 const courseFilter = ref<number | undefined>(undefined)
@@ -99,6 +109,17 @@ async function toggleFav(row: ProblemItem) {
   } finally {
     favBusyId.value = null
   }
+}
+
+function goExample(row: ProblemItem) {
+  router.push({
+    path: '/student/generate',
+    query: {
+      mode: 'example',
+      base_question_id: String(row.id),
+      course_id: String(row.course_id),
+    },
+  })
 }
 
 function diffType(label: string) {

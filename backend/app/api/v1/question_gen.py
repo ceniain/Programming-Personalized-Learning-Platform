@@ -41,6 +41,10 @@ def _candidate_public(row: QuestionCandidate) -> dict:
         payload = json.loads(row.payload_json or "{}")
     except Exception:
         payload = {}
+    try:
+        review = json.loads(row.review_json or "null")
+    except Exception:
+        review = None
     return {
         "candidate_id": row.id,
         "status": row.status,
@@ -52,6 +56,7 @@ def _candidate_public(row: QuestionCandidate) -> dict:
         "question_id": row.question_id,
         "version": row.version,
         "root_id": row.root_id,
+        "review": review,
         "updated_at": _fmt_dt(row.updated_at),
         "published_at": _fmt_dt(row.published_at),
     }

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin
 from app.db.session import get_db
 from app.models.course import Course, KnowledgePoint
-from app.models.question_generation import QuestionCandidate
+from app.models.question_generation import QuestionCandidate, QuestionGeneration
 from app.models.user import User
 from app.services.question_gen.review import approve_candidate, publish_candidate, reject_candidate
 
@@ -106,6 +106,26 @@ def get_question_candidate(
     out["course_name"] = course.name if course else ""
     out["kp_name"] = kp.name if kp else ""
     out["validation_report"] = out.get("validation")
+    gen = db.get(QuestionGeneration, cand.generation_id)
+    trace = _json(gen.trace_json, []) if gen else []
+    if not isinstance(trace, list):
+        trace = []
+    rag = {"query": "", "citations": [], "max_similarity": 0}
+    for ev in trace:
+        if isinstance(ev, dict) and ev.get("node") == "Retriever" and ev.get("status") in ("passed", "failed"):
+            d = ev.get("detail") or {}
+            rag = {
+                "query": d.get("query") or "",
+                "citations": d.get("citations") or [],
+                "max_similarity": d.get("max_similarity") or 0,
+            }
+    out["generation"] = (
+        {"id": gen.id, "status": gen.status, "created_at": _fmt_dt(gen.created_at), "duration_ms": gen.duration_ms}
+        if gen
+        else None
+    )
+    out["generation_trace"] = trace
+    out["rag"] = rag
     root_id = cand.root_id or cand.id
     chain = (
         db.query(QuestionCandidate)

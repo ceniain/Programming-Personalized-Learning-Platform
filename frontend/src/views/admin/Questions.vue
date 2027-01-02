@@ -18,7 +18,13 @@
 
     <el-table :data="questions" v-loading="loading" style="width: 100%">
       <el-table-column prop="id" label="ID" width="60" />
-      <el-table-column prop="stem" label="题干" show-overflow-tooltip />
+      <el-table-column label="题干" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span v-if="row.source === 'ai'" class="ai-tag">AI 生成</span>
+          <span v-if="row.source === 'ai' && row.version" class="ai-tag version">v{{ row.version }}</span>
+          <span>{{ row.stem }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="知识点" width="140">
         <template #default="{ row }">{{ kpName(row.kp_id) }}</template>
       </el-table-column>
@@ -481,6 +487,22 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.ai-tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--mint-dark, #2f6b5a);
+  background: var(--mint, #d5eae3);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.ai-tag.version {
+  color: var(--brown, #775c55);
+  background: var(--cream, #f8f4e9);
+  border: 1px solid var(--border, #e6ddd0);
+}
 .head {
   display: flex;
   align-items: center;

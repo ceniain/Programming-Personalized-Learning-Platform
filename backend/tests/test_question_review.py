@@ -248,6 +248,11 @@ def test_review_approve_reject_and_publish_lifecycle():
     assert rej.status_code == 200, rej.text
     assert rej.json()["status"] == "review_rejected"
     assert rej.json()["review"]["reason"] == "解析不够清晰"
+    hist = _student.get(f"/api/v1/student/questions/generate/traces/{_gen2}")
+    assert hist.status_code == 200
+    cand_hist = next(x for x in hist.json()["candidates"] if x["candidate_id"] == cand2)
+    assert cand_hist["status"] == "review_rejected"
+    assert cand_hist["review"]["reason"] == "解析不够清晰"
     assert client.post(f"/api/v1/admin/question-candidates/{cand2}/publish", headers=headers).status_code == 409
     # 已被拒绝的候选不能再审核通过
     assert client.post(f"/api/v1/admin/question-candidates/{cand2}/approve", json={}, headers=headers).status_code == 409
