@@ -112,10 +112,6 @@
         <MistakePanel />
       </el-tab-pane>
 
-      <el-tab-pane label="学习笔记" name="notes">
-        <NotesPanel />
-      </el-tab-pane>
-
       <el-tab-pane label="偏好设置" name="preferences">
         <PreferencePanel />
       </el-tab-pane>
@@ -135,7 +131,6 @@ import AccountSettings from '../../components/AccountSettings.vue'
 import GoalPanel from '../../components/account/GoalPanel.vue'
 import FavoritesPanel from '../../components/account/FavoritesPanel.vue'
 import MistakePanel from '../../components/account/MistakePanel.vue'
-import NotesPanel from '../../components/account/NotesPanel.vue'
 import PreferencePanel from '../../components/account/PreferencePanel.vue'
 import { useUserStore } from '../../store/user'
 import { avatarSrc } from '../../utils/avatar'
@@ -147,7 +142,7 @@ import badgeLilyImg from '../../assets/decor/badge-lily.png'
 import badgeRoseImg from '../../assets/decor/badge-rose.png'
 import succulentImg from '../../assets/decor/succulent.webp'
 
-const TABS = ['profile', 'goals', 'favorites', 'mistakes', 'notes', 'preferences', 'settings']
+const TABS = ['profile', 'goals', 'favorites', 'mistakes', 'preferences', 'settings']
 const route = useRoute()
 const router = useRouter()
 const store = useUserStore()

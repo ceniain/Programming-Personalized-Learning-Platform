@@ -656,3 +656,8 @@ npm run build
 cd d:\over2
 git -c http.sslVerify=false push origin main
 ```
+
+## V1.21 后续调整（2027-01-02）
+- 学习笔记从个人主页标签页迁出，改为知识点学习页右下角悬浮球（frontend/src/components/NoteBall.vue）。
+- 笔记面板支持按章节（当前课程知识点）选择与保存，背景使用 frontend/src/assets/notepad.png。
+- 保留既有 user_notes 按知识点/章节存储接口，个人主页移除「学习笔记」标签页与旧 NotesPanel 组件。
