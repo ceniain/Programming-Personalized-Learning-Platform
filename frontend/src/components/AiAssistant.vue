@@ -73,6 +73,7 @@ import { analyzeCode } from '../api/student'
 import idleImg from '../assets/ai-idle.png'
 import thinkingImg from '../assets/ai-thinking.png'
 import answerImg from '../assets/ai-answer.png'
+import angryImg from '../assets/ai-angry.png'
 
 interface AnalyzeContext {
   language: string
@@ -95,6 +96,7 @@ const panel = reactive({ x: 0, y: 0 })
 const visible = ref(false)
 const loading = ref(false)
 const dragging = ref(false)
+const answered = ref(false)
 const feedback = ref('')
 const errorMsg = ref('')
 const agentChain = ref<string[]>([])
@@ -118,14 +120,19 @@ const verifyTagType = computed(() => {
   return 'info'
 })
 
-// 三种形态：待机（sleep）/ 思考中（thinking）/ 回答（answer）
-const mascotState = computed<'idle' | 'thinking' | 'answer'>(() => {
+// 四种形态：拖拽生气（angry）/ 思考中（thinking）/ 回答（answer）/ 待机（sleep）
+const mascotState = computed<'sleep' | 'angry' | 'thinking' | 'answer'>(() => {
+  if (dragging.value) return 'angry'
   if (loading.value) return 'thinking'
-  if (feedback.value) return 'answer'
-  return 'idle'
+  if (answered.value) return 'answer'
+  return 'sleep'
 })
-const currentImg = computed(() => ({ idle: idleImg, thinking: thinkingImg, answer: answerImg }[mascotState.value]))
-const stateLabel = computed(() => ({ idle: '待机中', thinking: '思考中', answer: '回答中' }[mascotState.value]))
+const currentImg = computed(
+  () => ({ sleep: idleImg, angry: angryImg, thinking: thinkingImg, answer: answerImg }[mascotState.value]),
+)
+const stateLabel = computed(
+  () => ({ sleep: '待机中', angry: '被拖拽中', thinking: '思考中', answer: '回答中' }[mascotState.value]),
+)
 
 const MASCOT_SIZE = 88
 const PANEL_W = 340
@@ -178,6 +185,8 @@ function onUp() {
   const moved = dragState.moved
   dragState = null
   dragging.value = false
+  // 松开鼠标后恢复待机（sleep），不再保持此前的回答形态
+  if (wasMascot) answered.value = false
   window.removeEventListener('pointermove', onMove)
   window.removeEventListener('pointerup', onUp)
   if (wasMascot && !moved) togglePanel()
@@ -213,16 +222,21 @@ async function analyze() {
   const ctx = props.context()
   if (!ctx) return
   loading.value = true
+  answered.value = false
+  feedback.value = ''
   errorMsg.value = ''
   try {
     const res: any = await analyzeCode(ctx)
-    feedback.value = res.feedback
+    feedback.value = res.feedback || ''
     agentChain.value = res.agent_chain || []
     sources.value = res.sources || 0
     codeChecks.value = res.code_checks || []
     behavior.value = res.behavior || null
+    // 思考完成后仅当确实生成了回答才切到 answer，否则回到 sleep
+    answered.value = !!feedback.value.trim()
   } catch (e: any) {
     errorMsg.value = e.response?.data?.detail || e.message || '分析失败，请稍后重试'
+    answered.value = false
   } finally {
     loading.value = false
   }
@@ -250,6 +264,7 @@ onBeforeUnmount(() => {
 
 // 外部重新运行后重置分析结果
 function reset() {
+  answered.value = false
   feedback.value = ''
   errorMsg.value = ''
   agentChain.value = []
