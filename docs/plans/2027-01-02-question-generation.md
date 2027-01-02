@@ -1,0 +1,575 @@
+# 智能出题与生成过程可视化 Implementation Plan
+
+> **For Codex:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** 为学生提供按需求出题、例题变式与薄弱点出题能力，实时展示智能体与 RAG 过程，并以严格质量门禁保证只有通过校验的题目自动进入正式题库。
+
+**Architecture:** 独立于现有答疑图的 LangGraph 出题流水线（IntentParser → Retriever → Generator → QualityValidator → CodeVerifier → Persist），通过 SSE 实时推送节点事件，完整过程写入 `ai_question_generations`；通过的题目写入 `questions` 并标记 `source='ai'` 与 `generation_id`。前端新增智能出题页与可复用溯源组件，复用现有主题、SSE、判题与沙箱能力。
+
+**Tech Stack:** FastAPI、SQLAlchemy、LangGraph、Pydantic、SSE、Element Plus、Vue 3、TypeScript、Vite、现有 bge-small-zh 向量与 Chroma 检索、现有 Python/C/C++ 沙箱。
+
+**执行约定：** 按阶段推进；每个阶段完成后先运行测试与验收，向用户汇报并得到明确确认后才进入下一阶段；设计与实现进度同步更新需求文档和设计文档；完成后提交并推送 GitHub。
+
+---
+
+## 阶段一：数据模型与出题流水线骨架
+
+### Task 1.1: 数据库模型与迁移
+
+**Files:**
+- Modify: `backend/app/models/question.py`
+- Create: `backend/app/models/question_generation.py`
+- Modify: `backend/app/models/__init__.py`
+- Create: `backend/scripts/migrate_v119_question_gen.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+```python
+def test_question_generation_schema():
+    from sqlalchemy import inspect
+    from app.db.session import engine
+
+    insp = inspect(engine)
+    cols = {c["name"] for c in insp.get_columns("questions")}
+    assert {"source", "generation_id"} <= cols
+    assert insp.has_table("ai_question_generations")
+    gen_cols = {c["name"] for c in insp.get_columns("ai_question_generations")}
+    assert {"id", "user_id", "mode", "course_id", "kp_id", "request_json", "status",
+            "trace_json", "question_ids_json", "duration_ms", "created_at"} <= gen_cols
+```
+
+**Step 2: 运行测试确认失败**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py::test_question_generation_schema -q`
+Expected: FAIL，表或字段不存在。
+
+**Step 3: 最小实现**
+
+`questions` 新增：
+
+```python
+source = Column(String(16), nullable=False, default="bank", server_default="bank")  # bank / ai
+generation_id = Column(BigInteger, nullable=True, index=True)
+```
+
+新建 `question_generation.py`：
+
+```python
+class QuestionGeneration(Base):
+    __tablename__ = "ai_question_generations"
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, ForeignKey("users.id"), nullable=False, index=True)
+    mode = Column(String(16), nullable=False)  # request / example / weak
+    course_id = Column(BigInteger, nullable=True)
+    kp_id = Column(BigInteger, nullable=True)
+    request_json = Column(Text, nullable=True)
+    status = Column(String(16), nullable=False, default="failed")  # passed / partial / failed
+    trace_json = Column(Text, nullable=True)
+    question_ids_json = Column(Text, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
+```
+
+在 `models/__init__.py` 导入并加入 `__all__`。迁移脚本幂等：用 `SHOW COLUMNS` 判断后再 `ALTER TABLE questions ADD COLUMN ...`，用 `QuestionGeneration.__table__.create(bind=engine, checkfirst=True)` 建表。
+
+**Step 4: 执行迁移并验证**
+
+Run: `cd d:\over2\backend; python scripts/migrate_v119_question_gen.py; pytest tests/test_question_gen.py::test_question_generation_schema -q`
+Expected: 输出 `question generation schema ready`，1 passed。
+
+**Step 5: 提交**
+
+```bash
+git add backend/app/models backend/scripts/migrate_v119_question_gen.py backend/tests/test_question_gen.py
+git commit -m "feat(gen): 出题记录表与题目来源字段迁移"
+```
+
+---
+
+### Task 1.2: 出题请求模型与上下文解析
+
+**Files:**
+- Create: `backend/app/services/question_gen/__init__.py`
+- Create: `backend/app/services/question_gen/schemas.py`
+- Create: `backend/app/services/question_gen/parser.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+```python
+def test_generate_request_validation():
+    from pydantic import ValidationError
+    from app.services.question_gen.schemas import GenerateRequest
+
+    ok = GenerateRequest(mode="request", course_id=1, kp_id=1, question_type="quiz", count=2)
+    assert ok.count == 2
+    with pytest.raises(ValidationError):
+        GenerateRequest(mode="request", course_id=1, question_type="quiz")  # 缺 kp_id
+    with pytest.raises(ValidationError):
+        GenerateRequest(mode="example", course_id=1, question_type="quiz")  # 缺 base_question_id
+    with pytest.raises(ValidationError):
+        GenerateRequest(mode="request", course_id=1, kp_id=1, question_type="quiz", count=4)
+
+
+def test_course_language_mapping():
+    from app.services.question_gen.parser import course_language
+    assert course_language("python", "python") == "python"
+    assert course_language("c", "c") == "cpp"
+    assert course_language("ds", "c") == "c"
+    assert course_language("net", "c") is None
+```
+
+**Step 2: 运行确认失败**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -q`
+Expected: ImportError / FAIL。
+
+**Step 3: 实现 schema 与解析器**
+
+`schemas.py`：
+
+```python
+class GenerateRequest(BaseModel):
+    mode: Literal["request", "example", "weak"]
+    course_id: int = Field(ge=1)
+    kp_id: int | None = Field(default=None, ge=1)
+    question_type: Literal["quiz", "code"] = "quiz"
+    difficulty: int | None = Field(default=None, ge=1, le=5)
+    count: int = Field(default=1, ge=1, le=3)
+    user_request: str | None = Field(default=None, max_length=500)
+    base_question_id: int | None = Field(default=None, ge=1)
+    variant_axes: list[Literal["data", "scenario", "reverse", "harder", "easier"]] = Field(
+        default_factory=list, max_length=5
+    )
+    weak_kp_ids: list[int] = Field(default_factory=list, max_length=5)
+
+    # model_validator: example 需要 base_question_id；request 需要 kp_id；weak 需要 weak_kp_ids 或 kp_id
+    # user_request strip 后长度检查
+```
+
+`parser.py` 提供：
+- `course_language(course_code: str, course_language: str) -> str | None`：`python→python`、`c→cpp`、`ds→(course.language or "c")`、`net→None`；
+- `resolve_context(body, user, db) -> dict`：
+  - 校验方向存在；`net` + `code` → `HTTPException(400, "计算机网络方向仅支持概念题")`；
+  - `request` 校验 kp 存在且属于该方向；`example` 读取母题（不存在 404，不属于该方向 400），取其 kp；`weak` 从 `weak_kp_ids`/`kp_id` 选，无则按 BKT 低掌握度、到期复习节点、近期错题推荐最多 3 个知识点；
+  - 返回 `{mode, course:{id,name,code}, kp:{id,name,summary}, language, base_question, weak_kps, difficulty, count, user_request, variant_axes, question_type}`；
+  - 编程题语言由服务端强制 `ctx["language"]`，忽略客户端指定语言。
+
+**Step 4: 运行测试**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -q`
+Expected: 新增请求与语言映射测试通过。
+
+**Step 5: 提交**
+
+```bash
+git add backend/app/services/question_gen backend/tests/test_question_gen.py
+git commit -m "feat(gen): 出题请求校验与上下文解析"
+```
+
+---
+
+### Task 1.3: 事件追踪、出题流水线骨架与接口
+
+**Files:**
+- Create: `backend/app/services/question_gen/trace.py`
+- Create: `backend/app/services/question_gen/pipeline.py`
+- Create: `backend/app/api/v1/question_gen.py`
+- Modify: `backend/app/main.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+覆盖：
+```python
+def test_generate_stream_skeleton(monkeypatch):
+    # 注册学生并带 CSRF；monkeypatch pipeline 的候选生成与校验函数为固定通过数据
+    # 断言 SSE 文本按顺序包含 IntentParser、Retriever、Generator、QualityValidator、Persist
+    # 断言节点状态包含 running / passed，最终 result 包含 trace_id、questions、trace
+    # 断言 ai_question_generations 新增一条记录且归属当前用户
+
+def test_generate_access_control():
+    # 未登录 POST -> 401；无 CSRF -> 403；GET traces 只返回本人记录；查看他人 trace -> 403/404
+```
+
+**Step 2: 运行确认失败**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "stream or access" -q`
+Expected: FAIL。
+
+**Step 3: 实现骨架**
+
+`trace.py`：
+- `TraceCollector(trace_id, mode)`：`emit(node, label, status, summary="", detail=None, attempt=1, duration_ms=0)` 追加事件；`snapshot()` 返回列表。
+
+`pipeline.py`：
+- `generate_events(body, user_id) -> Iterator[dict]`：
+  - 开 `SessionLocal` 执行 `resolve_context`；
+  - 依次执行节点，每个节点前后 `emit`：
+    1. `IntentParser`：摘要含方向/知识点/题型/语言/数量；
+    2. `Retriever`：调用 RAG 检索并记录引用（阶段一可先返回空并标 failed，阶段二接入真实检索）；
+    3. `Generator`：调用候选生成钩子 `_generate_candidates(ctx, chunks, feedback)`；
+    4. `QualityValidator`：调用 `_validate_candidates(candidates, ctx, chunks, db)`；
+    5. `CodeVerifier`：仅 code 题执行 `_verify_code(candidate, language)`，quiz 标 `skipped`；
+    6. `Persist`：调用 `_persist_questions(ctx, validated, db)`；
+  - 异常捕获：发 `error` 事件并将 `status="failed"` 的 trace 写入 `ai_question_generations`；
+  - 结束时发 `result` 事件（`status`、`questions` 公共字段、`rejected`、`trace`、`duration_ms`）并落库；
+  - 阶段一将 `_generate_candidates`、`_validate_candidates`、`_verify_code`、`_persist_questions` 设为模块级函数，便于测试 monkeypatch 与阶段二替换。
+- 期间使用 `TraceCollector` 保证事件顺序和 `trace_json` 完整。
+
+`api/v1/question_gen.py`（前缀 `/student`，register in main.py）：
+- `GET /questions/generate/context`：方向+知识点选项、语言映射、薄弱推荐（BKT 最低 + 到期复习 + 错题 kp 去重取 3）。
+- `POST /questions/generate`：依赖 `get_current_user`；CSRF 由既有中间件校验；`limiter` 按 `gen:{user.id}` 限制 5 次/60 秒（超限 429 + `Retry-After`）；校验请求后用 `StreamingResponse(generate_sse(body, user.id), media_type="text/event-stream", headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})`；SSE 每行 `data: {json}\n\n`，最后 `data: [DONE]\n\n`。
+- `GET /questions/generate/traces?limit=10`：当前用户最近记录摘要。
+- `GET /questions/generate/traces/{trace_id}`：当前用户完整记录；非本人 403，不存在 404。
+
+**Step 4: 运行测试**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -q`
+Expected: 骨架与鉴权测试全部通过。
+
+**Step 5: 阶段一验证与提交**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py tests/test_account.py -q`
+Expected: PASS；前端暂不改动。
+
+```bash
+git add backend/app/services/question_gen backend/app/api/v1/question_gen.py backend/app/main.py backend/tests/test_question_gen.py
+git commit -m "feat(gen): 出题状态图骨架、SSE 事件流与生成记录接口"
+```
+
+**阶段一完成提示：** 向用户汇报测试结果与已实现接口，得到确认后再进入阶段二。
+
+---
+
+## 阶段二：质量门禁与自动入库
+
+### Task 2.1: 出题提示词与结构化生成/修复
+
+**Files:**
+- Create: `backend/app/services/question_gen/prompts.py`
+- Create: `backend/app/services/question_gen/generator.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+- monkeypatch `llm.chat_json` 返回合法候选题，断言 `generate_candidates` 返回 1~3 道结构化题；
+- 断言 prompt 包含知识点、RAG 片段、数量、难度、补充要求；
+- 例题模式断言 prompt 包含母题题干与变式维度且要求保持同一知识点/核心解法；
+- 修复调用传入失败原因并被拼入 prompt。
+
+**Step 2-4: 实现并验证**
+
+`prompts.py`：`GENERATION_SYSTEM` + `build_generation_messages(ctx, chunks, feedback=None)`。
+- 要求严格输出 JSON：`{"questions":[{...}]}`；
+- 概念题字段：`type,kp_id,difficulty,stem,options(4个),answer(A/B/C/D),explanation`；
+- 编程题字段：`type="code",kp_id,difficulty,title,stem,language,starter_code,reference_code,test_cases(>=3条),explanation`；
+- 语言使用 `ctx["language"]`；编程题测试用例格式遵循现有 `test_cases_json` 支持的 args/call/stdin 三类格式，且包含至少 1 条边界用例；参考解必须与 `language` 一致并能通过全部用例。
+
+`generator.py`：`generate_candidates(ctx, chunks, feedback=None)`：
+- 调 `llm.chat_json(messages)`，解析 `questions` 列表，最多 `count` 道；
+- 强制覆写 `language=ctx["language"]`、`kp_id=ctx["kp"]["id"]`；
+- 解析失败或结构异常抛 `GenerationError("模型输出无法解析")`。
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "generator" -q` → PASS。
+
+---
+
+### Task 2.2: 结构、知识点、查重与变式有效性校验
+
+**Files:**
+- Create: `backend/app/services/question_gen/dedupe.py`
+- Create: `backend/app/services/question_gen/validator.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+覆盖：
+- 缺选项、选项重复、答案越界/多个正确答案、缺解析 → 拒绝；
+- `kp_id` 不属于当前方向 → 拒绝；
+- 题干与现有题库相似度超阈值 → 拒绝；
+- 变式题仅修改数字/常量（归一化后与母题相同）→ 拒绝；
+- 合法概念题与合法代码题结构检查通过。
+
+**Step 2-4: 实现并验证**
+
+`dedupe.py`：
+- `normalize_stem(text)`：去空白/标点/数字；
+- `find_duplicate(db, course_id, stem, threshold=0.92, exclude_id=None)`：用现有 `embedder.embed_texts` 计算题干向量，与同方向已有题目题干余弦相似度比较，取最大相似度；embedder 异常时降级为字符 3-gram Jaccard（阈值 0.85）；返回 `(is_dup, max_sim, reason)`。
+- `is_numeric_only_variant(base_stem, cand_stem)`：归一化后若完全相同则视为无效变式。
+
+`validator.py`：
+- `validate_candidate(candidate, ctx, chunks, db, base_stem=None) -> dict`：返回 `{checks:{schema,kp,dedupe,variant,rag,guardian}, passed, reasons}`；
+- 结构化检查：Pydantic 或显式规则；概念题 `type in ("quiz","concept")`、4 个非空唯一选项、answer ∈ A-D、explanation 非空、题干长度 5~1000；
+- 代码题：`type=="code"`、语言等于 `ctx["language"]`、starter_code/reference_code 非空、test_cases 长度 ≥3 且每条为 dict；
+- 知识点：`candidate["kp_id"] == ctx["kp"]["id"]`（或属于允许的 `weak_kp_ids`）；
+- 变式：若 `ctx["mode"]=="example"`，与母题归一化后不能相同；
+- 查重：调用 `find_duplicate`，命中则拒绝；
+- RAG/Guardian 检查在 Task 2.3 接入（本任务先占位 `skipped`，由 2.3 改为实检）。
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "validator or dedupe" -q` → PASS。
+
+---
+
+### Task 2.3: RAG 依据与出题专用 Guardian
+
+**Files:**
+- Create: `backend/app/services/question_gen/retriever.py`
+- Create: `backend/app/services/question_gen/question_guardian.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+- 检索命中：monkeypatch `retrieve_chunks` 返回 2 条，断言 citations 含来源/摘录/相似度/score，且节点状态 passed；
+- 检索未命中：返回空，断言管线在 Retriever/QualityValidator 记录明确失败原因且最终不入库；
+- Guardian：monkeypatch `llm.chat_json` 返回 `{"consistent": false, "reason": "解析与答案矛盾"}` → 拒绝并记录原因；返回 true → 通过。
+
+**Step 2-4: 实现并验证**
+
+`retriever.py`：
+- `build_query(ctx)`：知识点名 + 摘要 + 学生补充要求 + 母题题干（如有）；
+- `retrieve_for_generation(ctx)`：调用 `retrieve_chunks(query, course_id=ctx["course"]["id"], top_k=4)`，返回 `(chunks, citations, max_sim)`；
+- `citations` 每条：`{"chunk_id", "source", "content": content[:500], "similarity", "keyword_coverage", "score"}`。
+
+`question_guardian.py`：
+- `guard_candidate(candidate, chunks) -> {"passed": bool, "reason": str}`；
+- 使用 `llm.chat_json` 与出题专用系统提示，判定：答案是否正确、解析是否自洽、是否超出知识点范围、是否与课程片段矛盾；
+- JSON 结构 `{"consistent": bool, "reason": str}`；
+- 不吞异常：LLM 异常按失败处理并记录 `Guardian 校验异常`（允许修复重试一次）。
+
+`validator.py` 接入：
+- `rag` 检查：`len(chunks) > 0`，否则失败；
+- `guardian` 检查：调用 `guard_candidate`；
+- 所有失败原因汇总到 `reasons` 并写入 trace detail（不包含模型私有提示词）。
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "rag or guardian" -q` → PASS。
+
+---
+
+### Task 2.4: 编程题沙箱验证
+
+**Files:**
+- Create: `backend/app/services/question_gen/code_verifier.py`
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+- monkeypatch `executor.run_code` 返回 `{"passed": True, "passed_count": 3, "total": 3}` → 通过，摘要为“参考解通过 3/3 用例”；
+- 返回 `passed=False` 或 `compile_error=True` 或抛异常 → 拒绝并记录原因；
+- 少于 3 条测试用例 → 拒绝；
+- 验证调用参数 `language=ctx["language"]`、`code=reference_code`、`test_cases=...`、`starter_code=...`。
+
+**Step 2-4: 实现并验证**
+
+`code_verifier.py`：
+```python
+def verify_code_candidate(candidate: dict, language: str) -> dict:
+    cases = candidate.get("test_cases") or []
+    if len(cases) < 3:
+        return {"passed": False, "reason": "测试用例不足 3 条", "passed_count": 0, "total": len(cases)}
+    res = executor.run_code(
+        language=language,
+        code=candidate.get("reference_code") or "",
+        test_cases=cases,
+        starter_code=candidate.get("starter_code"),
+    )
+    ok = bool(res.get("passed")) and int(res.get("passed_count", 0)) == len(cases) and not res.get("compile_error")
+    ...
+```
+- 返回 `{passed, passed_count, total, duration_ms, reason}`，不含隐藏测试期望值；
+- 仅支持 `python/c/cpp`；语言不在范围内直接失败。
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "code_verifier" -q` → PASS；另跑 `pytest tests/test_sandbox.py -q` 确认沙箱回归通过。
+
+---
+
+### Task 2.5: 修复重试、自动入库、来源展示与生成记录闭环
+
+**Files:**
+- Modify: `backend/app/services/question_gen/pipeline.py`
+- Modify: `backend/app/api/v1/admin.py`
+- Modify: `frontend/src/views/admin/Questions.vue`（题库列表增加“AI 生成”来源标识，若页面结构允许）
+- Test: `backend/tests/test_question_gen.py`
+
+**Step 1: 写失败测试**
+
+- 全部候选通过：`questions` 新增 N 条 `source='ai'` 且 `generation_id` 关联，生成记录 `status='passed'`，`question_ids_json` 对应；
+- 部分候选通过：只入库通过项，`status='partial'`，拒绝原因写入 trace；
+- 全部失败：`status='failed'`，`questions` 无新增；
+- 修复重试：首次 Guardian/结构失败 → 传失败原因重新生成并再校验，最多 1 次；重试仍失败则拒绝；事件含 `attempt=2` 与 `retrying`；
+- 入库后题目可由现有 `/student/problems`（代码题）或知识点练习（概念题）正常读取；管理员 `/admin/questions` 返回 `source` 与 `generation_id`。
+
+**Step 2-4: 实现**
+
+`pipeline.py`：
+- 校验与沙箱逐候选执行；失败候选收集原因，若修复次数为 0 则调用 `_generate_candidates(ctx, chunks, feedback=失败原因)` 再校验一次（修复轮 attempt=2，节点事件标记 `retrying`）；仍失败放入 `rejected`（记录 `{title, type, reasons}`）；
+- `_persist_questions(ctx, passed_candidates, generation_id, db)`：
+  - 概念题：`Question(course_id, kp_id, type=candidate.type, difficulty, stem, options_json=json.dumps(options, ensure_ascii=False), answer=candidate.answer, explanation, source="ai", generation_id=...)`；
+  - 编程题：`Question(course_id, kp_id, type="code", difficulty, stem, language=ctx["language"], starter_code, test_cases_json=json.dumps(cases, ensure_ascii=False), reference_solutions_json=json.dumps([{title:"参考解法", language, code:reference_code, explanation}], ensure_ascii=False), explanation, source="ai", generation_id=...)`；
+  - `db.add_all` + commit + refresh；返回公共字段：`{id, kp_id, kp_name, course_id, type, difficulty, language, title/stem 摘要, link}`，不返回答案、参考代码与隐藏测试用例。
+- `result.questions` 返回入库题目公共字段及可跳转链接：代码题 `/student/code?question_id=<id>`，概念题 `/student/learn/0?kp_id=<kp_id>`。
+
+`admin.py`：`_question_out` 增加 `"source": q.source, "generation_id": q.generation_id`；`Questions.vue` 在标题旁展示 `AI 生成` 标签（若实现时页面列结构不同，以最小改动展示来源即可）。
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -q` → PASS。
+
+**Step 5: 阶段二验证与提交**
+
+Run: `cd d:\over2\backend; pytest tests/test_question_gen.py tests/test_extras.py tests/test_sandbox.py -q`
+Expected: PASS。
+
+```bash
+git add backend/app/services/question_gen backend/app/api/v1/admin.py frontend/src/views/admin/Questions.vue backend/tests/test_question_gen.py
+git commit -m "feat(gen): 出题质量门禁、沙箱验证与自动入库"
+```
+
+**阶段二完成提示：** 汇报测试与安全验证结果，确认后进入阶段三。
+
+---
+
+## 阶段三：前端可视化与用户入口
+
+### Task 3.1: 前端 API 类型与 SSE 流解析
+
+**Files:**
+- Modify: `frontend/src/api/student.ts`
+- Test: `npm run build`
+
+**实现要点：**
+- 类型：`GenerateContext`、`GenerateRequest`、`GenerateTraceEvent`、`GenerateNode`、`GenerateResult`、`GenerateTraceItem`；
+- `getGenerateContext()`：`GET /student/questions/generate/context`；
+- `generateQuestionsStream(payload, handlers)`：
+  - 参考现有 `askChatStream`（`student.ts` 约 444 行）使用 `fetch('/api/v1/student/questions/generate', {method:'POST', credentials:'include', headers:{'Content-Type':'application/json','X-CSRF-Token':getCookie('csrf_token')}, body: JSON.stringify(payload)})`；
+  - `res.ok` 失败读取 JSON detail 抛错；
+  - 读取 `ReadableStream`，按行解析 `data: `，遇到 `[DONE]` 停止；按 `type` 分发 `onTraceStart`、`onNode`、`onResult`、`onError`；
+- `listGenerateTraces()`、`getGenerateTrace(id)`。
+
+Run: `cd d:\over2\frontend; npm run build` → 通过。
+
+---
+
+### Task 3.2: 可复用流程溯源组件 GenerateTrace.vue
+
+**Files:**
+- Create: `frontend/src/components/GenerateTrace.vue`
+
+**实现要点：**
+- Props：`nodes: GenerateNode[]`、`collapsible?: boolean`；
+- 竖向步骤条：节点圆点 + 连接线，状态文字标签（等待中/执行中/通过/失败/跳过/重试），显示耗时 `duration_ms`；
+- 节点摘要默认可见；点击展开明细：
+  - RAG 节点渲染引用卡片（来源、摘录、相似度、混合分）；
+  - 校验节点按 `checks` 列表渲染通过/失败/原因；
+  - 沙箱节点展示通过用例数/失败原因；
+  - 重试节点保留原 attempt 记录并标注“第 2 次尝试”。
+- 仅使用 `theme.css` 主题变量（薄荷、棕、奶白、奶粉、深薄荷），无渐变、无 emoji、小圆角；响应式。
+
+---
+
+### Task 3.3: 智能出题页 Generate.vue、路由与侧栏入口
+
+**Files:**
+- Create: `frontend/src/views/student/Generate.vue`
+- Modify: `frontend/src/router/index.ts`
+- Modify: `frontend/src/views/student/Layout.vue`
+- Modify: `frontend/src/components/NavIcon.vue`（增加 spark 图标，纯 SVG）
+
+**实现要点：**
+- 路由：学生 children 新增 `{ path: 'generate', name: 'generate', component: () => import('../views/student/Generate.vue') }`；侧栏新增 `{ path: '/student/generate', label: '智能出题', icon: 'spark' }`；`pageTitle` 自动来自菜单。
+- 读取 `route.query`：`mode=example&base_question_id=` 或 `mode=request&kp_id=&course_id=` 或 `mode=weak&kp_id=`，自动切到对应模式并预选。
+- 页面结构：
+  1. 模式切换（按我的要求 / 例题变式 / 薄弱点出题）；
+  2. 表单：方向下拉、知识点下拉（联动）、题型（概念/编程）、难度（自动/1~5）、数量（1~3）、补充要求（textarea ≤500 字）、变式维度多选（例题模式）、薄弱推荐列表（薄弱模式，来自 context 接口）；
+  3. 生成按钮：点击后 `generating=true`，清空结果，接收 SSE `onTraceStart` / `onNode`（按节点替换或追加状态）/ `onResult` / `onError`，生成期间禁用重复提交，按钮 loading；`finally` 恢复并刷新历史；
+  4. 实时流程区渲染 `<GenerateTrace :nodes="nodes" />`；
+  5. 结果区：通过题卡片显示题型、难度、知识点、题干摘要、已通过校验标识与「开始作答」按钮（代码题跳 `/student/code?question_id=`，概念题跳 `/student/learn/0?kp_id=`）；被拒绝候选折叠列表显示拒绝原因；失败时显示失败节点与原因；
+  6. 最近出题记录：页面加载时拉取最近 10 条，点击加载详情并展开 trace，显示状态、模式、时间、入库数量。
+- 视觉沿用现有 `.page-title`、卡片、按钮风格；遵守 `hide-decor` 偏好（装饰图使用 `aria-hidden="true"` 或不要引入多余装饰）。
+
+---
+
+### Task 3.4: 各页面出题入口
+
+**Files:**
+- Modify: `frontend/src/views/student/ProblemList.vue`（操作列增加「举一反三」按钮，跳转 `/student/generate?mode=example&base_question_id=<row.id>`；调整操作列宽度）
+- Modify: `frontend/src/views/student/NodeLearn.vue`
+  - 知识点卡片增加「AI 针对此知识点出题」→ `/student/generate?mode=request&course_id=<kp.course_id>&kp_id=<kp.id>`；
+  - 每道练习题旁增加「举一反三」→ `/student/generate?mode=example&base_question_id=<q.id>`；
+- Modify: `frontend/src/components/account/MistakePanel.vue`
+  - 卡片头增加「针对薄弱点出题」→ `/student/generate?mode=weak`（若题目/复习项有 kp_id，可携带 `kp_id`）；
+- Modify: `frontend/src/views/student/Profile.vue` 与 `frontend/src/views/student/Account.vue`（在薄弱知识点/学习名片区域增加「针对薄弱点出题」入口按钮）
+- Modify: `backend/app/api/v1/student_extras.py`（错题本 `wrong_questions` 增加 `kp_id` 字段，方便入口携带知识点；同步更新 `tests/test_extras.py` 断言）
+
+Run: `cd d:\over2\frontend; npm run build` → 通过。
+
+---
+
+### Task 3.5: 阶段三验证与提交
+
+Run: `cd d:\over2\frontend; npm run build`；浏览器实测：
+1. 侧栏进入「智能出题」，按模式生成一道概念题：能看到节点逐步点亮、RAG 引用、校验明细、结果卡片入库并可跳转作答；
+2. 题单/知识点页点击「举一反三」能带入母题参数；
+3. 生成一道编程题（Python 方向）：沙箱验证节点显示通过用例数，入库后可跳转在线 IDE 正常判分；
+4. 触发失败场景（如无知识库依据）：显示失败节点和原因，不出题不入库；
+5. 刷新后最近出题记录可回看完整 trace。
+
+```bash
+git add frontend/src/api/student.ts frontend/src/components/GenerateTrace.vue frontend/src/components/NavIcon.vue frontend/src/views/student/Generate.vue frontend/src/router/index.ts frontend/src/views/student/Layout.vue frontend/src/views/student/ProblemList.vue frontend/src/views/student/NodeLearn.vue frontend/src/components/account/MistakePanel.vue frontend/src/views/student/Profile.vue frontend/src/views/student/Account.vue backend/app/api/v1/student_extras.py backend/tests/test_extras.py
+git commit -m "feat(gen): 智能出题页、实时过程可视化与各页面入口"
+```
+
+**阶段三完成提示：** 汇报浏览器验收结果，确认后进入阶段四。
+
+---
+
+## 阶段四：回归验收与文档收尾
+
+### Task 4.1: 全量回归与安全验收
+
+Run:
+```bash
+cd d:\over2\backend
+pytest -q
+python scripts/verify_security.py
+cd d:\over2\frontend
+npm run build
+```
+Expected: 后端全量测试全部通过（含新增 `test_question_gen.py`）、安全验收 11/11 PASS、前端构建成功。
+
+浏览器最终验收：覆盖概念题、编程题、例题变式、薄弱点入口、失败场景、刷新回看历史、题单/知识点作业检查。
+
+### Task 4.2: 文档同步与推送
+
+**Files:**
+- Modify: `docs/2026-12-24-编程个性化学习平台-需求文档.md`（新增 V1.19 智能出题与过程可视化说明）
+- Modify: `docs/plans/2027-01-02-question-generation.md`（执行进度）
+- Modify: `docs/plans/2027-01-02-question-generation-design.md`（状态更新为已落地）
+
+```bash
+git add -A
+git commit -m "docs: 智能出题与过程可视化需求与计划更新"
+git -c http.sslVerify=false push origin main
+```
+
+---
+
+## 验收命令汇总
+
+```bash
+cd d:\over2\backend
+python scripts/migrate_v119_question_gen.py
+pytest tests/test_question_gen.py -q
+pytest -q
+python scripts/verify_security.py
+
+cd d:\over2\frontend
+npm run build
+```
+
+## 风险与注意事项
+
+- LLM 输出不稳定：所有生成必须走结构化解析与校验，失败只记录 trace，不把异常内容返回为学生可做题。
+- 自动入库风险：通过门禁才写入；保留 `source='ai'`、`generation_id` 与完整校验 trace，管理员可删除/下架；查重阻止重复题累积。
+- 代码题沙箱耗时：单次最多 3 道、测试用例数量适中、复用沙箱并发限制；SSE 超时与异常必须落库失败记录。
+- C/C++ 与课程语言映射以线上 `courses.language` 为准；实现前检查四门核心课的 `code/language` 配置再定稿映射常量。
+- 可视化只展示节点摘要、RAG 证据与校验结果，不泄露系统提示词、私有思维链和隐藏测试用例答案。
