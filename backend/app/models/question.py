@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, SmallInteger, String, Text
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Integer, SmallInteger, String, Text
 
 from app.db.session import Base
 
@@ -24,4 +24,8 @@ class Question(Base):
     reference_solutions_json = Column(Text, nullable=True)  # code 题：参考代码（可多种解法）JSON [{title, language, code, explanation}]
     concept_rubric = Column(Text, nullable=True)  # concept 简答题判分要点
     explanation = Column(Text, nullable=True)  # 答案解析
+    source = Column(String(16), nullable=False, default="bank", server_default="bank")  # bank / ai
+    generation_id = Column(BigInteger, nullable=True, index=True)  # AI 出题生成记录 ID
+    candidate_id = Column(BigInteger, nullable=True)  # 当前已发布的候选版本 ID
+    version = Column(Integer, nullable=False, default=1, server_default="1")  # 已发布版本号
     created_at = Column(DateTime, default=datetime.now)

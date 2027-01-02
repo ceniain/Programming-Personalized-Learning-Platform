@@ -437,7 +437,7 @@ Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -k "code_verifier" 
 - 校验与沙箱逐候选执行；失败候选收集原因，若修复次数为 0 则调用 `_generate_candidates(ctx, chunks, feedback=失败原因)` 再校验一次（修复轮 attempt=2，节点事件标记 `retrying`）；仍失败写入 `rejected`；
 - `_save_candidates(ctx, generation_id, candidates, db)`：每道候选创建 `QuestionCandidate` 快照（`payload_json` 保存完整题目内容、`status='validated'` 或 `'rejected'`、`validation_json` 保存校验报告、`version=1`、`root_id` 自关联、`created_at`）；**不写 `questions`**；
 - `result.candidates` 返回公共字段：`{candidate_id, status, question_type, difficulty, language, kp_id, title/stem 摘要}`；
-- `result.status` 映射：存在 `validated` 为 `generated`（生成成功，有候选题等待审核）；无 `validated` 为 `failed`（本次未生成可用候选）；DB 中 `ai_question_generations.status` 在生成成功时统一为 `generated`。
+- `result.status` / DB `ai_question_generations.status`：只要模型产出候选题即为 `generated`（生成成功）；无候选或流程异常为 `failed`。候选的 `validated/rejected` 单独表达“校验通过/自动校验拒绝”，不把“生成成功”和“校验通过”混为一谈。
 
 Run: `cd d:\over2\backend; pytest tests/test_question_gen.py -q` → PASS。
 
@@ -667,3 +667,15 @@ npm run build
 - 代码题沙箱耗时：单次最多 3 道、测试用例数量适中、复用沙箱并发限制；SSE 超时与异常必须落库失败记录。
 - C/C++ 与课程语言映射以线上 `courses.language` 为准；实现前检查四门核心课的 `code/language` 配置再定稿映射常量。
 - 可视化只展示节点摘要、RAG 证据与校验结果，不泄露系统提示词、私有思维链和隐藏测试用例答案。
+
+---
+
+## 执行进度
+
+- [x] 阶段一：数据模型与出题流水线骨架 — 已完成（2027-01-02）
+  - `migrate_v119_question_gen.py` 已执行：`questions` 新增 `source/generation_id/candidate_id/version`，新建 `ai_question_generations`、`ai_question_candidates`。
+  - 已实现 `services/question_gen/*`（请求校验、上下文解析、薄弱点推荐、trace、出题状态图骨架与 SSE 事件流）、`api/v1/question_gen.py`（上下文/SSE/历史记录）。
+  - 验证：`pytest tests/test_question_gen.py -q` 8 passed；`pytest tests/test_question_gen.py tests/test_account.py -q` 14 passed；阶段一不写入正式题库，候选题状态为 `validated/rejected`。
+- [ ] 阶段二：质量门禁与人工审核闭环
+- [ ] 阶段三：前端可视化、审核页与入口
+- [ ] 阶段四：回归验收与文档收尾
