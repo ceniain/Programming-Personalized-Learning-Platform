@@ -1,8 +1,24 @@
 """结构化出题生成：调用 LLM 返回 JSON 候选题，并强制服务端约束（题型/语言/知识点/数量）。"""
 
+import re
+
 from app.services import llm
 from app.services.question_gen.errors import GenerationError
 from app.services.question_gen.prompts import build_generation_messages
+
+
+def _ensure_cpp_source(code: str) -> str:
+    """确保生成的 C++ 代码具备 bits/stdc++.h 与 using namespace std; 以便直接编译和编辑题调试。"""
+    lines = code.splitlines()
+    if not any("bits/stdc++.h" in line for line in lines):
+        lines.insert(0, "#include <bits/stdc++.h>")
+    if not re.search(r"\busing\s+namespace\s+std\s*;", code):
+        last_inc = -1
+        for i, line in enumerate(lines):
+            if line.strip().startswith("#include"):
+                last_inc = i
+        lines.insert(last_inc + 1 if last_inc >= 0 else 0, "using namespace std;")
+    return "\n".join(lines)
 
 
 def normalize_candidates(raw: object, ctx: dict) -> list[dict]:
@@ -18,6 +34,10 @@ def normalize_candidates(raw: object, ctx: dict) -> list[dict]:
         if ctx.get("question_type") == "code":
             cand["type"] = "code"
             cand["language"] = ctx.get("language")
+            if cand.get("language") == "cpp":
+                for key in ("starter_code", "reference_code"):
+                    if isinstance(cand.get(key), str) and cand[key].strip():
+                        cand[key] = _ensure_cpp_source(cand[key])
         else:
             qtype = cand.get("type")
             cand["type"] = qtype if qtype in ("quiz", "concept") else "quiz"

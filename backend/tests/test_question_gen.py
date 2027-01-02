@@ -211,6 +211,12 @@ def test_generate_stream_skeleton_and_candidate_states(monkeypatch):
     assert len(result["candidates"]) == 2
     statuses = {x["status"] for x in result["candidates"]}
     assert statuses == {"validated"}
+    # 校验通过的候选直接下发可见题面预览，但不泄露答案、解析、参考解与隐藏测试数据
+    for cand in result["candidates"]:
+        prev = cand["payload_preview"]
+        assert prev["stem"] and prev["options"]
+        assert "answer" not in prev and "explanation" not in prev
+        assert "reference_code" not in prev and "test_cases" not in prev
     assert any(e.get("status") == "retrying" and e.get("attempt") == 2 for e in node_events)
     trace_id = result["trace_id"]
 
@@ -400,6 +406,42 @@ def test_generator_prompt_normalize_and_errors(monkeypatch):
     monkeypatch.setattr(generator.llm, "chat_json", lambda messages, temperature=0.1: {})
     with pytest.raises(generator.GenerationError):
         generator.generate_candidates(ctx, chunks)
+
+
+def test_cpp_code_candidate_headers_and_cpp_prompt():
+    from app.services.question_gen.generator import normalize_candidates
+    from app.services.question_gen.prompts import build_generation_messages
+
+    ctx = {
+        "count": 1,
+        "question_type": "code",
+        "language": "cpp",
+        "difficulty": 2,
+        "course": {"name": "C语言程序设计"},
+        "kp": {"id": 7, "name": "数组与指针", "summary": "指针与数组"},
+    }
+    raw = [
+        {
+            "type": "code",
+            "stem": "实现数组原地去重并返回新长度",
+            "starter_code": "int removeDuplicates(int* nums, int numsSize) {\n}",
+            "reference_code": "int removeDuplicates(int* nums, int numsSize) { return numsSize; }",
+            "test_cases": [
+                {"args": [[1, 1, 2], 3], "expected": 2},
+                {"args": [[], 0], "expected": 0},
+                {"args": [[5], 1], "expected": 1},
+            ],
+        }
+    ]
+    out = normalize_candidates(raw, ctx)[0]
+    assert "#include <bits/stdc++.h>" in out["starter_code"]
+    assert "using namespace std;" in out["starter_code"]
+    assert "#include <bits/stdc++.h>" in out["reference_code"]
+
+    messages = build_generation_messages(ctx, [{"source": "教材", "content": "指针与数组"}])
+    system_prompt = messages[0]["content"]
+    assert "args 参数数组" in system_prompt
+    assert "mutate" in system_prompt
 
 
 def test_dedupe_numeric_variant_detection():

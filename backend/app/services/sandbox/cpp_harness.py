@@ -23,7 +23,7 @@ def _uses_treenode(starter: str) -> bool:
     return bool(starter) and ("TreeNode" in starter or ".left" in starter or ".right" in starter)
 
 
-def _parse_signature(py_starter: str, entry: str | None) -> tuple[str, list[str]] | None:
+def _parse_python_signature(py_starter: str, entry: str | None) -> tuple[str, list[str]] | None:
     if not py_starter:
         return None
     if not entry:
@@ -42,6 +42,126 @@ def _parse_signature(py_starter: str, entry: str | None) -> tuple[str, list[str]
     raw = [p.strip().split("=")[0].strip() for p in m.group(1).split(",")]
     params = [p for p in raw if p and p != "self"]
     return entry, params
+
+
+def _strip_cpp_comments(code: str) -> str:
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+    return re.sub(r"//[^\n]*", "", code)
+
+
+def _split_cpp_params(raw: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    depth = 0
+    for ch in raw:
+        if ch in "<([{":
+            depth += 1
+        elif ch in ">)]}":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur))
+    return parts
+
+
+def _normalize_cpp_type(decl: str) -> str:
+    t = re.sub(r"\b(const|volatile|struct|class|static|inline)\b", " ", decl)
+    t = t.replace("&", " ").replace("*", " ")
+    t = re.sub(r"\bstd::", "", t)
+    return " ".join(t.split())
+
+
+def _parse_cpp_param(raw: str) -> dict | None:
+    p = " ".join(raw.strip().split())
+    if not p or p == "void" or p == "...":
+        return None
+    p = p.split("=")[0].strip()
+    is_array = bool(re.search(r"\[\s*\]\s*$", p))
+    p = re.sub(r"\[\s*\]\s*$", "", p).strip()
+    m = re.match(r"^(.*?)([A-Za-z_]\w*)$", p)
+    if m and m.group(1).strip():
+        decl = m.group(1).strip()
+    else:
+        decl = p
+    base = _normalize_cpp_type(decl)
+    if not base:
+        return None
+    return {
+        "base": base,
+        "pointer": ("*" in decl) or is_array,
+        "ref": "&" in decl,
+    }
+
+
+def _parse_cpp_signature(starter: str | None, entry: str | None = None) -> dict | None:
+    """解析原生 C++ 预置代码中的函数签名（class Solution 方法或顶层函数）。"""
+    if not starter:
+        return None
+    code = _strip_cpp_comments(starter)
+    # 1) class Solution { public: Ret name(params) { ... } };
+    cls_pat = re.compile(
+        r"class\s+Solution\s*\{.*?\bpublic\s*:\s*(?:static\s+|inline\s+)?"
+        r"([A-Za-z_][\w:<>,*&\t ]*?)[ \t]+(\w+)[ \t]*\(([^)]*)\)[ \t]*(?:const[ \t]*)?\{",
+        re.S,
+    )
+    candidates: list[dict] = []
+    for m in cls_pat.finditer(code):
+        params = [p for p in (_parse_cpp_param(x) for x in _split_cpp_params(m.group(3))) if p]
+        candidates.append(
+            {
+                "name": m.group(2),
+                "params": params,
+                "is_class": True,
+                "ret": " ".join(m.group(1).split()),
+            }
+        )
+    # 2) 顶层函数：Ret name(params) { ... }（跳过 main 与预处理指令）
+    stripped = "\n".join(line for line in code.splitlines() if not line.strip().startswith("#"))
+    fn_pat = re.compile(
+        r"(?m)^[ \t]*(?:(?:static|inline)\s+)*"
+        r"([A-Za-z_][\w:<>,*&\t ]*?)[ \t]+(\w+)[ \t]*\(([^)]*)\)[ \t]*(?:const[ \t]*)?\{"
+    )
+    for m in fn_pat.finditer(stripped):
+        name = m.group(2)
+        if name in ("main", "if", "for", "while", "switch", "catch"):
+            continue
+        params = [p for p in (_parse_cpp_param(x) for x in _split_cpp_params(m.group(3))) if p]
+        candidates.append(
+            {
+                "name": name,
+                "params": params,
+                "is_class": False,
+                "ret": " ".join(m.group(1).split()),
+            }
+        )
+    if not candidates:
+        return None
+    if entry:
+        for c in candidates:
+            if c["name"] == entry:
+                return c
+    return candidates[0]
+
+
+def _ensure_cpp_headers(code: str) -> str:
+    """为生成的 C++ 代码补齐 bits/stdc++.h 与 using namespace std;，避免缺少头文件编译失败。"""
+    lines = code.splitlines()
+    if not any("bits/stdc++.h" in line for line in lines):
+        lines.insert(0, "#include <bits/stdc++.h>")
+    if not re.search(r"\busing\s+namespace\s+std\s*;", code):
+        last_inc = -1
+        for i, line in enumerate(lines):
+            if line.strip().startswith("#include"):
+                last_inc = i
+        if last_inc >= 0:
+            lines.insert(last_inc + 1, "using namespace std;")
+        else:
+            lines.insert(0, "using namespace std;")
+    return "\n".join(lines)
 
 
 def _infer_type(v, starter: str) -> str:
@@ -95,7 +215,7 @@ def build_cpp_starter(py_starter: str, cases: list[dict] | None, entry: str | No
     arg_cases = [c for c in (cases or []) if isinstance(c, dict) and "args" in c]
     if not arg_cases:
         return None
-    sig = _parse_signature(py_starter or "", entry)
+    sig = _parse_python_signature(py_starter or "", entry)
     if not sig:
         return None
     name, params = sig
@@ -161,6 +281,28 @@ def _vec_lit(vals: list) -> str:
     return "{" + ",".join(str(int(x)) for x in vals) + "}"
 
 
+def _initializer_expr(v, ctype: str) -> str:
+    t = ctype.strip()
+    if t.startswith("vector<") and t.endswith(">"):
+        inner = t[len("vector<") : -1].strip()
+        if isinstance(v, str) and inner == "char":
+            v = list(v)
+        if not isinstance(v, (list, tuple)):
+            v = []
+        return "{" + ",".join(_initializer_expr(x, inner) for x in v) + "}"
+    if t == "string":
+        return _str_lit(str(v))
+    if t == "char":
+        return _char_lit(str(v))
+    if t == "bool":
+        return "true" if v else "false"
+    if t in ("double", "float"):
+        return repr(float(v))
+    if t in ("int", "long", "long long", "short"):
+        return str(int(v))
+    return str(v)
+
+
 def _cpp_expr(v, ctype: str, starter: str) -> str:
     if ctype == "ListNode*":
         return f"build_list({_vec_lit(v or [])})"
@@ -168,29 +310,18 @@ def _cpp_expr(v, ctype: str, starter: str) -> str:
         vals = [x if x is not None else 0 for x in (v or [])]
         ok = [1 if x is not None else 0 for x in (v or [])]
         return f"build_tree({_vec_lit(vals)}, {_vec_lit(ok)})"
+    if ctype.startswith("vector<"):
+        return f"{ctype}{_initializer_expr(v, ctype)}"
     if ctype == "string":
         return _str_lit(str(v))
+    if ctype == "char":
+        return _char_lit(str(v))
     if ctype == "bool":
         return "true" if v else "false"
-    if ctype == "double":
+    if ctype in ("double", "float"):
         return repr(float(v))
-    if ctype == "int":
+    if ctype in ("int", "long", "long long", "short"):
         return str(int(v))
-    if ctype == "vector<vector<char>>":
-        rows = ["{" + ",".join(_char_lit(str(ch)) for ch in row) + "}" for row in (v or [])]
-        return "vector<vector<char>>{" + ",".join(rows) + "}"
-    if ctype == "vector<vector<int>>":
-        rows = ["{" + ",".join(str(int(x)) for x in row) + "}" for row in (v or [])]
-        return "vector<vector<int>>{" + ",".join(rows) + "}"
-    if ctype == "vector<vector<string>>":
-        rows = ["{" + ",".join(_str_lit(str(x)) for x in row) + "}" for row in (v or [])]
-        return "vector<vector<string>>{" + ",".join(rows) + "}"
-    if ctype == "vector<string>":
-        return "vector<string>{" + ",".join(_str_lit(str(x)) for x in (v or [])) + "}"
-    if ctype == "vector<bool>":
-        return "vector<bool>{" + ",".join("true" if x else "false" for x in (v or [])) + "}"
-    if ctype == "vector<int>":
-        return "vector<int>{" + ",".join(str(int(x)) for x in (v or [])) + "}"
     return "0"
 
 
@@ -279,47 +410,111 @@ def _strip_main(code: str) -> str:
     return code[: m.start()]
 
 
-def _build_harness(py_starter: str, cases: list[dict], entry: str | None) -> tuple[str | None, list[dict], list[str]]:
-    """返回 (main 代码, 用例列表, 每个用例的取值表达式类型)。"""
+def _build_harness(starter: str, cases: list[dict], entry: str | None) -> tuple[str | None, list[dict], list[str]]:
+    """返回 (main 代码, 用例列表, 参数类型列表)。支持原生 C++ 预置代码与 Python 预置代码兜底。"""
     arg_cases = [c for c in cases if isinstance(c, dict) and "args" in c]
-    sig = _parse_signature(py_starter or "", entry)
-    if not sig or not arg_cases:
+    if not arg_cases:
         return None, [], []
-    name, params = sig
+    starter = starter or ""
     n_args = max(len(c.get("args") or []) for c in arg_cases)
-    if not params or len(params) != n_args:
-        params = [f"a{i}" for i in range(n_args)]
-    ret = _return_type(arg_cases, py_starter or "")
-    ptypes = []
+
+    native_sig = _parse_cpp_signature(starter, entry)
+    py_sig = _parse_python_signature(starter, entry)
+    if not native_sig and not py_sig:
+        return None, [], []
+
+    use_native_params = bool(native_sig and len(native_sig.get("params") or []) == n_args)
+    if native_sig:
+        name = native_sig["name"]
+        is_class = bool(native_sig.get("is_class"))
+        ret_raw = native_sig.get("ret") or ""
+        ret = _normalize_cpp_type(ret_raw.replace("*", " ")) or "int"
+        if "*" in ret_raw:
+            ret = ("ListNode" if "ListNode" in ret_raw else "TreeNode" if "TreeNode" in ret_raw else ret) + "*"
+    else:
+        name, _py_params = py_sig  # type: ignore[misc]
+        is_class = bool(re.search(r"class\s+Solution\b", starter))
+        ret = _return_type(arg_cases, starter)
+
+    param_infos: list[dict] = []
     for i in range(n_args):
         vals = [c["args"][i] for c in arg_cases if i < len(c.get("args") or [])]
-        ptypes.append(_param_type(vals, py_starter or ""))
+        if use_native_params:
+            spec = native_sig["params"][i]  # type: ignore[index]
+            param_infos.append({"base": spec["base"], "pointer": bool(spec.get("pointer"))})
+        else:
+            ptype = _param_type(vals, starter)
+            if ptype in ("ListNode*", "TreeNode*"):
+                param_infos.append({"base": ptype[:-1], "pointer": True})
+            else:
+                param_infos.append({"base": ptype, "pointer": False})
+
+    ptypes = [f"{p['base']}*" if p["pointer"] else p["base"] for p in param_infos]
 
     parts = ["\n// ===== auto judge harness =====\n", _HARNESS_COMMON]
-    if _uses_listnode(py_starter or ""):
+    uses_list = _uses_listnode(starter) or any(p["base"] == "ListNode" for p in param_infos)
+    uses_tree = _uses_treenode(starter) or any(p["base"] == "TreeNode" for p in param_infos)
+    if uses_list:
         parts.append(_LIST_HELPERS)
-    if _uses_treenode(py_starter or ""):
+    if uses_tree:
         parts.append(_TREE_HELPERS)
     body = ["int main() {", "    ios::sync_with_stdio(false);"]
     for ci, c in enumerate(arg_cases):
         args = c.get("args") or []
         body.append("    {")
+        call_args: list[str] = []
+        out_exprs: list[str] = []
         for i in range(n_args):
             val = args[i] if i < len(args) else None
-            body.append(f"        {ptypes[i]} a{i} = {_cpp_expr(val, ptypes[i], py_starter or '')};")
-        call_args = ", ".join(f"a{i}" for i in range(n_args))
+            base = param_infos[i]["base"]
+            pointer = param_infos[i]["pointer"]
+            if base == "ListNode":
+                body.append(f"        auto a{i} = build_list({_vec_lit(val or [])});")
+                call_expr = out_expr = f"a{i}"
+            elif base == "TreeNode":
+                vals = [x if x is not None else 0 for x in (val or [])]
+                ok = [1 if x is not None else 0 for x in (val or [])]
+                body.append(f"        auto a{i} = build_tree({_vec_lit(vals)}, {_vec_lit(ok)});")
+                call_expr = out_expr = f"a{i}"
+            elif pointer:
+                if val is None:
+                    body.append(f"        {base}* buf{i} = NULL;")
+                    call_expr = out_expr = f"buf{i}"
+                elif base == "char" and isinstance(val, str):
+                    body.append(f"        string buf{i} = {_str_lit(val)};")
+                    call_expr = f"const_cast<char*>(buf{i}.c_str())"
+                    out_expr = f"buf{i}"
+                elif isinstance(val, list):
+                    vt = base if base in ("int", "long", "long long", "short", "double", "float", "char", "bool") else "int"
+                    vec_type = f"vector<{vt}>"
+                    body.append(f"        {vec_type} buf{i} = {_cpp_expr(val, vec_type, starter)};")
+                    call_expr = f"buf{i}.data()"
+                    out_expr = f"buf{i}"
+                else:
+                    scalar = base if base in ("int", "long", "long long", "short", "double", "float", "char", "bool") else "int"
+                    body.append(f"        auto buf{i} = {_cpp_expr(val, scalar, starter)};")
+                    call_expr = f"&buf{i}"
+                    out_expr = f"buf{i}"
+            else:
+                body.append(f"        auto a{i} = {_cpp_expr(val, base, starter)};")
+                call_expr = out_expr = f"a{i}"
+            call_args.append(call_expr)
+            out_exprs.append(out_expr)
+        invoke = f"{'Solution().' if is_class else ''}{name}({', '.join(call_args)})"
         mutate = c.get("mutate")
         if mutate is not None:
-            body.append(f"        Solution().{name}({call_args});")
-            body.append(f'        cout << "@@CASE@@{ci}@@" << jval(a{int(mutate)}) << "\\n";')
+            body.append(f"        {invoke};")
+            mi = int(mutate)
+            expr = out_exprs[mi] if 0 <= mi < len(out_exprs) else f"a{mi}"
+            body.append(f'        cout << "@@CASE@@{ci}@@" << jval({expr}) << "\\n";')
         elif ret == "void":
-            body.append(f"        Solution().{name}({call_args});")
+            body.append(f"        {invoke};")
             body.append(f'        cout << "@@CASE@@{ci}@@null" << "\\n";')
         elif ret == "ListNode*":
-            body.append(f"        ListNode* r = Solution().{name}({call_args});")
+            body.append(f"        ListNode* r = {invoke};")
             body.append(f'        cout << "@@CASE@@{ci}@@" << jval(list_to_vec(r)) << "\\n";')
         else:
-            body.append(f"        {ret} r = Solution().{name}({call_args});")
+            body.append(f"        {ret} r = {invoke};")
             body.append(f'        cout << "@@CASE@@{ci}@@" << jval(r) << "\\n";')
         body.append("    }")
     body.append("    return 0;")
@@ -353,7 +548,7 @@ def run_cpp_judge(
         if i not in idx_map:
             result["cases"][i]["error"] = "C++ 函数判分仅支持函数参数型（args）测试用例"
 
-    full_code = _strip_main(code) + "\n" + harness
+    full_code = _ensure_cpp_headers(_strip_main(code)) + "\n" + harness
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "main.cpp"
         exe = Path(tmp) / "main.exe"

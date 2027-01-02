@@ -41,8 +41,10 @@ GENERATION_SYSTEM = """你是编程个性化学习平台的出题专家。你必
 约束：
 1. 概念题 options 必须是 4 个互不重复的选项，answer 只能是 A/B/C/D 之一且唯一正确，解析与答案一致。
 2. 编程题 language 必须等于给定语言；starter_code 与 reference_code 接口一致；reference_code 必须能通过全部 test_cases。
-3. 编程题至少生成 3 条 test_cases，其中至少 1 条边界用例（如空输入、单元素、0/1/-1、极值等）；每条用例必须包含 expected，并采用 args / call / stdin(input) 之一。
-4. 严格围绕指定知识点与课程片段，不要超出范围；题目数量不超过要求数量。"""
+3. 编程题至少生成 3 条 test_cases，其中至少 1 条边界用例（如空输入、单元素、0/1/-1、极值等）；每条用例必须包含 expected。
+4. 无返回值（void）且原地修改参数的编程题：相关 test_cases 必须提供 "mutate": 被检查参数的下标（从 0 开始），expected 为该参数修改后的完整结果。
+5. 当 language 为 c 或 cpp 时：starter_code 与 reference_code 必须使用相同的顶层函数签名或 class Solution 方法，不要写 main；test_cases 必须全部使用 args 参数数组形式（不得使用 call 或 input），数组指针参数需同时传入数组与长度（如 int* nums, int numsSize 时 args 为 [数组, 长度]）；reference_code 必须包含必要头文件与结构体定义，能独立编译运行并通过全部用例。
+6. 严格围绕指定知识点与课程片段，不要超出范围；题目数量不超过要求数量。"""
 
 
 def build_generation_messages(ctx: dict, chunks: list[dict], feedback: str | None = None) -> list[dict]:

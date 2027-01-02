@@ -45,6 +45,13 @@ def _candidate_public(row: QuestionCandidate) -> dict:
         review = json.loads(row.review_json or "null")
     except Exception:
         review = None
+    is_code = row.question_type == "code"
+    preview = {
+        "stem": payload.get("stem") or "",
+        "options": None if is_code else payload.get("options"),
+        "language": payload.get("language"),
+        "starter_code": payload.get("starter_code") if is_code else None,
+    }
     return {
         "candidate_id": row.id,
         "status": row.status,
@@ -59,6 +66,7 @@ def _candidate_public(row: QuestionCandidate) -> dict:
         "review": review,
         "updated_at": _fmt_dt(row.updated_at),
         "published_at": _fmt_dt(row.published_at),
+        "payload_preview": preview,
     }
 
 

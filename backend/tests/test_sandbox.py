@@ -120,6 +120,71 @@ def test_cpp_compile_error():
     assert r["passed"] is False and r["stderr"]
 
 
+def test_cpp_native_pointer_array_judge():
+    """AI 生成的 C++ 原生函数签名（int* 数组 + 长度、无头文件）可正确判分。"""
+    starter = "int removeDuplicates(int* nums, int numsSize) {\n    // TODO\n}\n"
+    code = (
+        "int removeDuplicates(int* nums, int numsSize) {\n"
+        "    if (numsSize == 0) return 0;\n"
+        "    int k = 1;\n"
+        "    for (int i = 1; i < numsSize; i++) {\n"
+        "        if (nums[i] != nums[k - 1]) { nums[k] = nums[i]; k++; }\n"
+        "    }\n"
+        "    return k;\n"
+        "}\n"
+    )
+    cases = [
+        {"args": [[1, 1, 2], 3], "expected": 2},
+        {"args": [[0, 0, 1, 1, 1, 2, 2, 3, 3, 4], 10], "expected": 5},
+        {"args": [[], 0], "expected": 0},
+        {"args": [[5], 1], "expected": 1},
+        {"args": [[1, 2, 3, 4], 4], "expected": 4},
+        {"args": [[7, 7, 7, 7], 4], "expected": 1},
+    ]
+    r = executor.run_code("cpp", code, cases, starter_code=starter)
+    assert r["mode"] == "judge"
+    assert r["passed"] is True and r["passed_count"] == 6 and r["total"] == 6, r
+
+
+def test_cpp_native_class_solution_judge():
+    starter = (
+        "class Solution {\npublic:\n"
+        "    vector<int> twoSum(vector<int>& nums, int target) {\n        // TODO\n    }\n};\n"
+    )
+    code = (
+        "class Solution {\npublic:\n"
+        "    vector<int> twoSum(vector<int>& nums, int target) {\n"
+        "        for (int i = 0; i < (int)nums.size(); i++)\n"
+        "            for (int j = i + 1; j < (int)nums.size(); j++)\n"
+        "                if (nums[i] + nums[j] == target) return {i, j};\n"
+        "        return {};\n"
+        "    }\n};\n"
+    )
+    cases = [
+        {"args": [[2, 7, 11, 15], 9], "expected": [0, 1]},
+        {"args": [[3, 2, 4], 6], "expected": [1, 2]},
+    ]
+    r = executor.run_code("cpp", code, cases, starter_code=starter)
+    assert r["passed"] is True and r["passed_count"] == 2, r
+
+
+def test_cpp_native_inplace_mutate_judge():
+    starter = "void moveZeroes(vector<int>& nums) {\n    // TODO\n}\n"
+    code = (
+        "void moveZeroes(vector<int>& nums) {\n"
+        "    int i = 0;\n"
+        "    for (int x : nums) if (x != 0) nums[i++] = x;\n"
+        "    for (int j = i; j < (int)nums.size(); j++) nums[j] = 0;\n"
+        "}\n"
+    )
+    cases = [
+        {"args": [[0, 1, 0, 3, 12]], "mutate": 0, "expected": [1, 3, 12, 0, 0]},
+        {"args": [[0]], "mutate": 0, "expected": [0]},
+    ]
+    r = executor.run_code("cpp", code, cases, starter_code=starter)
+    assert r["passed"] is True and r["passed_count"] == 2, r
+
+
 # ---------- 自定义 stdin 输入（自由运行） ----------
 
 def test_python_custom_stdin():

@@ -161,6 +161,16 @@ def _skip_nodes(collector: TraceCollector, nodes: list[tuple[str, str]], reason:
         collector.emit(node, label, "skipped", summary=reason)
 
 
+def _preview_fields(candidate: dict) -> dict:
+    is_code = candidate.get("type") == "code"
+    return {
+        "stem": candidate.get("stem") or "",
+        "options": None if is_code else candidate.get("options"),
+        "language": candidate.get("language"),
+        "starter_code": candidate.get("starter_code") if is_code else None,
+    }
+
+
 def _public_candidate(row: QuestionCandidate, candidate: dict) -> dict:
     return {
         "candidate_id": row.id,
@@ -172,6 +182,7 @@ def _public_candidate(row: QuestionCandidate, candidate: dict) -> dict:
         "title": _candidate_title(candidate),
         "question_id": row.question_id,
         "version": row.version,
+        "payload_preview": _preview_fields(candidate),
     }
 
 
@@ -452,12 +463,12 @@ def generate_events(body: GenerateRequest, user_id: int):
             "Persist",
             "保存候选",
             "passed",
-            summary=f"保存 {validated_count} 道待人工审核候选，拒绝 {rejected_count} 道",
+            summary=f"保存 {validated_count} 道校验通过候选（可直接查看），拒绝 {rejected_count} 道",
             detail={
                 "candidate_ids": [r.id for r in rows],
                 "validated": validated_count,
                 "rejected": rejected_count,
-                "note": "自动校验通过仅进入待审核队列，需管理员人工审核并发布后才写入正式题库",
+                "note": "校验通过的候选学生可直接查看；是否加入正式题库由管理员审核并发布决定",
             },
             duration_ms=int((time.time() - t0) * 1000),
         )

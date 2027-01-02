@@ -2,20 +2,6 @@
   <div class="generate-page">
     <div class="page-head">
       <h2 class="page-title">智能出题</h2>
-      <p class="page-sub">
-        出题智能体会实时展示每一步执行过程与 RAG 引用依据。自动质量门禁通过后仅进入待人工审核队列，
-        必须经管理员审核通过并发布，才会写入正式题库并开放作答。
-      </p>
-      <div class="lifecycle-note">
-        <span class="flow-title">题目状态流转</span>
-        <span class="flow-step">生成成功</span>
-        <span class="flow-arrow">→</span>
-        <span class="flow-step">校验通过 · 待人工审核</span>
-        <span class="flow-arrow">→</span>
-        <span class="flow-step">人工审核通过</span>
-        <span class="flow-arrow">→</span>
-        <span class="flow-step final">已发布（写入正式题库）</span>
-      </div>
     </div>
 
     <el-card class="gen-card mb">
@@ -184,7 +170,7 @@
         <el-button type="primary" class="generate-btn" :loading="generating" @click="startGenerate">
           {{ generating ? '出题智能体运行中…' : '开始智能出题' }}
         </el-button>
-        <span class="submit-hint">{{ blockedReason || '每次最多 3 道，失败候选最多带原因修复 1 次；同一账号每分钟最多 5 次。' }}</span>
+        <span v-if="blockedReason" class="submit-hint">{{ blockedReason }}</span>
       </div>
     </el-card>
 
@@ -220,9 +206,9 @@
       </template>
 
       <div class="result-summary">
-        <span class="summary-item">待人工审核 {{ result.lifecycle?.validated ?? 0 }} 道</span>
+        <span class="summary-item">校验通过 {{ result.lifecycle?.validated ?? 0 }} 道</span>
         <span class="summary-item">自动校验拒绝 {{ result.lifecycle?.rejected ?? 0 }} 道</span>
-        <span class="summary-item muted">已发布 {{ result.lifecycle?.published ?? 0 }} 道</span>
+        <span class="summary-item muted">已入题库 {{ result.lifecycle?.published ?? 0 }} 道</span>
       </div>
 
       <div v-if="result.status === 'failed'" class="fail-tip">{{ result.message || '本次出题失败，未生成候选题。' }}</div>
@@ -240,8 +226,9 @@
             <span>候选 #{{ c.candidate_id }} · v{{ c.version || 1 }}</span>
           </div>
           <p class="cand-desc">{{ candidateDesc(c) }}</p>
-          <div v-if="c.status === 'published' && c.question_id" class="cand-actions">
-            <el-button type="primary" size="small" @click="goAnswer(c)">去作答</el-button>
+          <div v-if="canViewCandidate(c) || (c.status === 'published' && c.question_id)" class="cand-actions">
+            <el-button v-if="canViewCandidate(c)" size="small" @click="openPreview(c)">查看题目</el-button>
+            <el-button v-if="c.status === 'published' && c.question_id" type="primary" size="small" @click="goAnswer(c)">去作答</el-button>
           </div>
         </div>
       </div>
@@ -321,8 +308,9 @@
                   <span v-if="c.updated_at">更新于 {{ c.updated_at }}</span>
                 </div>
                 <p class="cand-desc">{{ candidateDesc(c) }}</p>
-                <div v-if="c.status === 'published' && c.question_id" class="cand-actions">
-                  <el-button type="primary" size="small" @click="goAnswer(c)">去作答</el-button>
+                <div v-if="canViewCandidate(c) || (c.status === 'published' && c.question_id)" class="cand-actions">
+                  <el-button v-if="canViewCandidate(c)" size="small" @click="openPreview(c)">查看题目</el-button>
+                  <el-button v-if="c.status === 'published' && c.question_id" type="primary" size="small" @click="goAnswer(c)">去作答</el-button>
                 </div>
               </div>
             </div>
@@ -334,6 +322,29 @@
         </div>
       </div>
     </el-card>
+
+    <el-dialog v-model="previewVisible" :title="previewCandidate?.title || '题目预览'" width="680px" append-to-body>
+      <div v-if="previewCandidate?.payload_preview" class="preview-body">
+        <div class="preview-meta">
+          <span>{{ previewCandidate.question_type === 'code' ? '编程题' : '概念题' }}</span>
+          <span>难度 {{ previewCandidate.difficulty }}</span>
+          <span v-if="previewCandidate.language">{{ langLabel(previewCandidate.language) }}</span>
+          <span>候选 #{{ previewCandidate.candidate_id }} · v{{ previewCandidate.version || 1 }}</span>
+        </div>
+        <p class="preview-stem">{{ previewCandidate.payload_preview.stem }}</p>
+        <template v-if="previewCandidate.question_type === 'code'">
+          <div class="preview-sub">预置代码</div>
+          <pre class="preview-code">{{ previewCandidate.payload_preview.starter_code || '（无预置代码）' }}</pre>
+        </template>
+        <div v-else class="preview-options">
+          <div v-for="(opt, idx) in previewCandidate.payload_preview.options || []" :key="idx" class="preview-option">
+            <b>{{ String.fromCharCode(65 + idx) }}.</b>
+            <span>{{ opt }}</span>
+          </div>
+        </div>
+        <p class="preview-note">该题已通过自动校验，可直接查看；是否加入正式题库由管理员审核决定。</p>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -402,6 +413,8 @@ const history = ref<GenerateTraceSummary[]>([])
 const loadingHistory = ref(false)
 const historyDetail = ref<GenerateTraceDetail | null>(null)
 const historyLoading = ref(false)
+const previewVisible = ref(false)
+const previewCandidate = ref<GenerateCandidate | null>(null)
 
 const modeOptions = [
   { value: 'request' as Mode, label: '按我的要求出题', desc: '指定方向、知识点、题型与难度' },
@@ -541,14 +554,14 @@ function statusMeta(status: string) {
       desc: '候选题已生成，尚未完成全部自动校验。',
     },
     validated: {
-      label: '校验通过 · 待人工审核',
+      label: '校验通过 · 待审核入题库',
       cls: 'st-wait',
-      desc: '已通过结构、知识点、查重、RAG 依据与沙箱等自动门禁，等待管理员人工审核；当前尚未写入正式题库，暂不可作答。',
+      desc: '已通过结构、知识点、查重、RAG 依据与沙箱等自动门禁，可直接查看题目内容；是否加入正式题库由管理员审核决定。',
     },
     approved: {
-      label: '人工审核通过',
+      label: '审核通过 · 待发布',
       cls: 'st-approved',
-      desc: '管理员已审核通过，等待发布到正式题库；当前暂不可作答。',
+      desc: '管理员已审核通过，发布后进入正式题库；当前可直接查看题目内容。',
     },
     published: {
       label: '已发布',
@@ -563,10 +576,19 @@ function statusMeta(status: string) {
     review_rejected: {
       label: '人工审核拒绝',
       cls: 'st-rejected',
-      desc: '管理员人工审核未通过，不会写入正式题库。',
+      desc: '管理员审核未通过，不会加入正式题库。',
     },
   }
   return map[status] || { label: status, cls: 'st-generated', desc: '' }
+}
+
+function canViewCandidate(c: GenerateCandidate) {
+  return ['validated', 'approved', 'published'].includes(c.status) && !!c.payload_preview?.stem
+}
+
+function openPreview(c: GenerateCandidate) {
+  previewCandidate.value = c
+  previewVisible.value = true
 }
 
 function candidateDesc(c: GenerateCandidate) {
@@ -582,9 +604,9 @@ function candidateDesc(c: GenerateCandidate) {
 function summaryCounts(h: GenerateTraceSummary) {
   const sc = h.status_counts || {}
   const parts: string[] = []
-  if (sc.published) parts.push(`已发布 ${sc.published}`)
+  if (sc.published) parts.push(`已入题库 ${sc.published}`)
   if (sc.approved) parts.push(`审核通过待发布 ${sc.approved}`)
-  if (sc.validated) parts.push(`待人工审核 ${sc.validated}`)
+  if (sc.validated) parts.push(`校验通过待审核入题库 ${sc.validated}`)
   if (sc.rejected) parts.push(`自动拒绝 ${sc.rejected}`)
   if (sc.review_rejected) parts.push(`审核拒绝 ${sc.review_rejected}`)
   if (sc.generated) parts.push(`生成成功待校验 ${sc.generated}`)
@@ -771,39 +793,7 @@ onMounted(async () => {
   margin-bottom: 16px;
 }
 .page-head .page-title {
-  margin: 0 0 6px;
-}
-.page-sub {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--brown, #775c55);
-}
-.lifecycle-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--brown, #775c55);
-}
-.flow-title {
-  margin-right: 4px;
-  color: var(--muted, #9c8a82);
-}
-.flow-step {
-  padding: 2px 8px;
-  background: var(--surface, #fffdf8);
-  border: 1px solid var(--border, #e6ddd0);
-  border-radius: 2px;
-}
-.flow-step.final {
-  color: var(--mint-dark, #2f6b5a);
-  background: var(--mint, #d5eae3);
-  border-color: var(--mint-deep, #3f7c6a);
-}
-.flow-arrow {
-  color: var(--muted, #9c8a82);
+  margin: 0;
 }
 .mb {
   margin-bottom: 16px;
@@ -1218,6 +1208,77 @@ onMounted(async () => {
 }
 .cand-actions {
   margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cand-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
+}
+.preview-stem {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--ink, #4a3b36);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.preview-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--brown, #775c55);
+}
+.preview-code {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink, #4a3b36);
+  background: var(--cream, #f8f4e9);
+  border: 1px solid var(--border, #e6ddd0);
+  border-radius: 4px;
+  white-space: pre;
+}
+.preview-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.preview-option {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink, #4a3b36);
+  background: var(--surface, #fffdf8);
+  border: 1px solid var(--border-light, #efe8de);
+  border-radius: 4px;
+}
+.preview-option b {
+  flex-shrink: 0;
+  color: var(--mint-dark, #2f6b5a);
+}
+.preview-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #9c8a82);
 }
 
 .reject-box {

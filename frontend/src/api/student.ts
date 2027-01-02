@@ -575,6 +575,13 @@ export interface GenerateNodeEvent {
   detail?: Record<string, any>
 }
 
+export interface GeneratePayloadPreview {
+  stem: string
+  options?: string[] | null
+  language?: string | null
+  starter_code?: string | null
+}
+
 export interface GenerateCandidate {
   candidate_id: number
   status: string
@@ -589,6 +596,7 @@ export interface GenerateCandidate {
   review?: Record<string, any> | null
   updated_at?: string | null
   published_at?: string | null
+  payload_preview?: GeneratePayloadPreview | null
 }
 
 export interface GenerateResultEvent {
